@@ -40,7 +40,9 @@ test('eBay Jeans: зачёркнутое пользователем запрещ
     'California Prop 65 Warning', 'Fabric Weight', 'MPN', 'Unit Quantity', 'Unit Type', 'UPC'];
   const yes = ['Style', 'Type', 'Fit', 'Leg Style', 'Theme', 'Country of Origin', 'Features', 'Material', 'Closure', 'Vintage', 'Accents',
     'Pattern', 'Handmade', 'Personalize', 'Season', 'Pocket Type', 'Garment Care'];
-  const r = applyRules(f(...no, ...yes), 'ebay');
+  const r = applyRules(f(...no, ...yes), 'ebay', 'VINTAGE Levis');
+  assert.equal(r.ask.find((x) => x.name === 'Vintage').value, 'Yes');
+  assert.match(applyRules(f('Vintage'), 'ebay', 'Denham Jeans').skipped[0].why, /решаете вы/);
   assert.deepEqual(r.skipped.map((x) => x.name), no);
   assert.deepEqual(r.ask.map((x) => x.name), yes);
   assert.equal(r.ask.find((x) => x.name === 'Personalize').value, 'No');

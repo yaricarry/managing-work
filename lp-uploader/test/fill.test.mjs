@@ -141,8 +141,8 @@ for (const [kind, html] of Object.entries(pair))
       <h2>CONDITION</h2><div><p>Allow offers</p><button onclick="document.title='WRONG'">Yes</button><button onclick="document.title='WRONG'">No</button></div>`);
     const calls = [];
     const r = await fillForm(tab, 'ebay', { ask: answer({ Handmade: 'No' }, calls) });
-    assert.deepEqual(byField(r), { Personalize: 'filled:No', Vintage: 'empty:', Handmade: 'filled:No' });
-    assert.deepEqual(calls[0].map((x) => x.name), ['Vintage', 'Handmade']);
+    assert.deepEqual(byField(r), { Personalize: 'filled:No', Vintage: 'rule:', Handmade: 'filled:No' });
+    assert.deepEqual(calls[0].map((x) => x.name), ['Handmade']);
     assert.equal(await tab.title(), '');
     const again = (await listFields(tab, 'ebay')).fields.filter((x) => x.kind === 'Yes / No').map((x) => [x.name, x.filled]);
     assert.deepEqual(again, [['Vintage', false], ['Handmade', true], ['Personalize', true]]);
@@ -171,3 +171,23 @@ test('eBay: несколько значений и страна под друг�
   const r = await fillForm(tab, 'ebay', { ask: answer({ Features: 'Pockets | Lined', 'Country of Origin': 'Turkey' }) });
   assert.deepEqual(byField(r), { Features: 'filled:Pockets | Lined', 'Country of Origin': 'filled:Türkiye' });
 });
+
+// Длинный список: 50 вариантов сразу, остальные при прокрутке; поиск кладёт найденное в раздел с другим именем.
+for (const [size, how] of [[120, 'прокрутка'], [900, 'поиск']])
+  test(`eBay: вариант из конца длинного списка, ${how}`, async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(`<input name="title" value="Vintage J"><button name="attributes.Theme" style="width:99px;height:20px"></button><script>
+    const all=Array.from({length:${size}},(_,i)=>'T'+i).concat('Vintage','Classic');let pop;const b=document.querySelector('button');
+    const shut=()=>{pop?.remove();pop=null};
+    b.onclick=()=>{if(pop)return shut();let n=50;pop=document.createElement('div');pop.className='fake-menu-button__menu';b.after(pop);
+     pop.innerHTML='<input name="search-box-x"><div class="s" style="height:100px;overflow:auto"></div>';const s=pop.querySelector('.s'),q=pop.querySelector('input');
+     const draw=()=>{const l=q.value?all.filter(x=>x===q.value):all;
+      s.innerHTML='<p>All options (total '+l.length+' options)</p><span name="'+(q.value?'results':'options-x')+'">'+l.slice(0,n).map(x=>'<div role="menuitemradio">'+x+'</div>').join('')+'</span>';
+      s.querySelectorAll('[role]').forEach(e=>e.onclick=()=>{b.textContent=e.textContent;shut()})};
+     s.onscroll=()=>{if(!q.value&&n<all.length&&s.scrollTop+s.clientHeight>=s.scrollHeight-5){n+=50;draw()}};q.onkeyup=draw;draw()};
+    addEventListener('keydown',e=>e.key==='Escape'&&shut());</script>`);
+    const calls = [];
+    const r = await fillForm(tab, 'ebay', { ask: answer({ Theme: 'Classic' }, calls) });
+    assert.deepEqual(byField(r), { Theme: 'filled:Classic' });
+    assert.equal(calls[0][0].options?.length, how === 'прокрутка' ? 122 : undefined);
+  });

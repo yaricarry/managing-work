@@ -57,34 +57,62 @@ const ebay = {
     await ebay.button(tab, field).click({ timeout: 5000 });
     await ebay.menu(tab).waitFor({ timeout: 5000 });
   },
+  // eBay сначала рисует 50 вариантов, остальные добавляет при прокрутке вниз
+  async loadAll(tab) {
+    for (let before = -1, now = await ebay.items(tab).count(); now > before && now < 400;) {
+      before = now;
+      await ebay.items(tab).last().evaluate((e) => {
+        for (let x = e.parentElement; x; x = x.parentElement) {
+          x.scrollTop = x.scrollHeight;
+          if (x.matches('.fake-menu-button__menu')) break;
+        }
+      });
+      await until(async () => (now = await ebay.items(tab).count()) > before, 1200);
+    }
+  },
   async options(tab, field) {
     await ebay.open(tab, field);
     await until(() => ebay.items(tab).count(), 3000);
-    const list = await optionTexts(ebay.items(tab));
     const multi = (await ebay.items(tab).first().getAttribute('role').catch(() => '')) === 'menuitemcheckbox';
-    const total = Number((await ebay.menu(tab).textContent()).match(/total (\d+) options/)?.[1] ?? list.length);
+    const total = Number((await ebay.menu(tab).textContent()).match(/total (\d+) options/)?.[1] ?? 0);
+    if (total <= 400) await ebay.loadAll(tab);
+    const list = await optionTexts(ebay.items(tab));
     await close(tab, ebay.menu(tab));
     if (!list.length) return { manual: 'этот список выберите сами' };
-    return total > list.length ? { multi } : { options: list, multi }; // длинный список виден не весь: ищем через поиск
+    return total > list.length ? { multi } : { options: list, multi }; // очень длинный список, например бренды: ищем через поиск
   },
   async pick(tab, f, value) {
     const picked = [];
+    let debug = '';
     for (const v of f.multi ? value.split(' | ') : [value]) {
       if (!(await ebay.menu(tab).count())) await ebay.open(tab, f.name);
       const search = ebay.menu(tab).locator('input[name^="search-box"]');
       if (await search.count()) await search.fill('');
-      let hit = await clickOption(ebay.items(tab), v, 800);
-      if (hit) picked.push(v);
-      for (const text of hit || !(await search.count()) ? [] : aliases(f.name, v)) {
-        await search.fill(text);
-        if ((hit = await clickOption(ebay.items(tab), text, 4000))) {
-          picked.push(text);
-          break;
-        }
+      const names = aliases(f.name, v);
+      let hit = '';
+      const attempt = async (items, timeout) => {
+        for (const n of names) if (!hit && (await clickOption(items, n, timeout))) hit = n;
+      };
+      await attempt(ebay.items(tab), 400);
+      if (!hit && f.options) {
+        await ebay.loadAll(tab);
+        await attempt(ebay.items(tab), 200);
       }
+      if (!hit && (await search.count()))
+        for (const n of names) {
+          if (hit) break;
+          await search.fill('');
+          await search.pressSequentially(n, { delay: 30 });
+          // Найденное может лежать в разделе с другим именем, поэтому берём любой, кроме уже выбранного
+          const found = ebay.menu(tab).locator('[role^="menuitem"]:not([name^="selectedOptions"] *)');
+          if (await clickOption(found, n, 3000)) hit = n;
+        }
+      if (hit) picked.push(hit);
+      else if (await ebay.menu(tab).count()) debug = await ebay.menu(tab).first().evaluate((e) => e.outerHTML.slice(0, 8000));
       await tab.waitForTimeout(200);
     }
     await close(tab, ebay.menu(tab));
+    if (!picked.length) throw Object.assign(new Error(`«${value}» не нашлось в списке сайта`), { debug });
     return picked.join(' | '); // то, чего на сайте не нашлось, не ждём
   },
   async current(tab, f) {
@@ -205,7 +233,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
     for (let pass = 0; pass < 3; pass++) {
       await expandFields(tab, name);
       const form = await readForm(tab, name);
-      const { ask: allowed, skipped } = applyRules(form.fields, name);
+      const { ask: allowed, skipped } = applyRules(form.fields, name, form.title);
       for (const f of skipped) done(f, 'rule', '', f.why);
       const fields = [];
       for (const f of allowed.filter((x) => !rows.has(x.name))) {
@@ -214,7 +242,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
         try {
           const r = await ops.options(tab, f.name);
           if (r.manual) done(f, 'empty', '', r.manual);
-          else fields.push({ ...f, multi: r.multi, options: r.options?.filter((o) => !hiddenOptions.test(o)) });
+          else fields.push({ ...f, multi: r.multi, options: r.options?.filter((o) => !hiddenOptions.test(o) || (/^vintage$/i.test(o) && /\bvintage\b/i.test(form.title))) });
         } catch (e) {
           if (e.stop) throw e;
           await close(tab, site.menu(tab));

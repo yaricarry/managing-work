@@ -29,7 +29,7 @@ export const skipRules = [
 ];
 
 // Особые указания: важнее запретов выше. best — выбрать ближайший вариант, а не оставлять пустым.
-// value — всегда ставить это значение без ИИ.
+// value — ставить это значение без ИИ: всегда или, если задан titleWord, по слову в названии.
 // Для eBay список составлен по пометкам пользователя на форме Jeans 30.12.2026.
 const fromLabel = 'Look closely at every label and tag photo.';
 const closest = 'Always answer: judge by the photos and choose the closest option.';
@@ -52,7 +52,10 @@ export const hints = [
   {
     platforms: ['ebay'],
     fields: /^vintage$/i,
-    hint: 'Vintage means at least 20 years old. Yes only with dated evidence on a label or in the text. No only when a label or the text shows the item is newer. Otherwise leave empty.',
+    titleWord: /\bvintage\b/i, // слово есть в названии — value, нет — не трогаем
+    value: 'Yes',
+    why: 'слово Vintage есть в названии',
+    otherwise: 'в названии нет слова Vintage, решаете вы',
   },
   {
     platforms: ['ebay'],
@@ -72,11 +75,15 @@ export const hints = [
 
 // Обязательные для публикации поля подчиняются тем же правилам.
 // Пропущенные видны в отчёте с пометкой «нужно».
-export function applyRules(fields, platform) {
+export function applyRules(fields, platform, title = '') {
   const ask = [];
   const skipped = [];
   for (const f of fields) {
     const special = hints.find((h) => h.platforms.includes(platform) && h.fields.test(f.name));
+    if (special?.titleWord && !special.titleWord.test(title)) {
+      skipped.push({ ...f, required: true, why: special.otherwise });
+      continue;
+    }
     const rule = !special && skipRules.find((r) => r.fields.test(f.name));
     if (rule) skipped.push({ ...f, why: rule.why });
     else ask.push(special ? { ...f, hint: special.hint, best: special.best, value: special.value, reason: special.why } : f);

@@ -60,7 +60,7 @@ const statusText = { filled: 'заполнено', empty: 'пусто', rule: '�
 
 async function fill(tab, name) {
   const { rows, error, debug } = await fillForm(tab, name, { label: platforms[name].label, log: console.log });
-  console.table(rows.map((r) => ({
+  if (rows.length) console.table(rows.map((r) => ({
     поле: r.field, итог: statusText[r.status], значение: r.value, нужно: r.required ? 'да' : '', почему: r.why })));
   if (debug) saveData('debug', debug);
   const missing = rows.filter((r) => r.required && !r.value).map((r) => r.field);
@@ -98,12 +98,13 @@ async function main() {
       await tab.bringToFront();
       await expandFields(tab, name);
       const form = await listFields(tab, name);
-      const fields = form.fields.map((f) => ({ ...f, rule: f.kind === 'замер' ? '' : applyRules([f], name).skipped[0]?.why ?? '' }));
+      const title = await tab.locator(platforms[name].title).first().inputValue();
+      const fields = form.fields.map((f) => ({ ...f, rule: f.kind === 'замер' ? '' : applyRules([f], name, title).skipped[0]?.why ?? '' }));
       result.push({ platform: name, category: form.category, lists: form.lists, fields });
       console.log(`\n${platforms[name].label}, категория: ${form.category || 'не выбрана'}, полей: ${fields.length}, из них замеров: ${fields.filter((f) => f.kind === 'замер').length}`);
       console.table(fields.map((f) => ({
         поле: f.name, обязательное: f.required ? 'да' : '', сейчас: f.filled ? 'заполнено' : 'пусто',
-        'если пусто': f.rule ? `не трогать: ${f.rule}` : { список: 'заполняет ИИ', 'Yes / No': applyRules([f], name).ask[0]?.value ? `всегда ${applyRules([f], name).ask[0].value}` : 'заполняет ИИ', замер: 'число из описания' }[f.kind] ?? 'вручную' })));
+        'если пусто': f.rule ? `не трогать: ${f.rule}` : { список: 'заполняет ИИ', 'Yes / No': applyRules([f], name, title).ask[0]?.value ? `всегда ${applyRules([f], name, title).ask[0].value}` : 'заполняет ИИ', замер: 'число из описания' }[f.kind] ?? 'вручную' })));
     }
     saveData('fields', result);
   } else if (cmd === 'status') {
