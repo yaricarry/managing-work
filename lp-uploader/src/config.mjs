@@ -1,11 +1,10 @@
 // Всё, что зависит от вёрстки сайтов, собрано здесь.
-// ВНИМАНИЕ: пункты с пометкой CALIBRATE — предположения. Их надо сверить
-// с настоящими страницами по файлу, который создаёт `npm run inspect`.
+// Сверено со снимками `npm run inspect` настоящих страниц 29.12.2026.
+// Если сайт изменился: сделайте новый снимок и поправьте этот файл.
 
 export const settings = {
   cdpUrl: 'http://127.0.0.1:9222',
   stepTimeout: 20_000, // ожидание кнопки
-  optionalTimeout: 4_000, // ожидание необязательного шага
   tabTimeout: 60_000, // ожидание вкладки площадки после Crosslist
   fillTimeout: 180_000, // ожидание, пока LP заполнит форму и загрузит фото
   stableMs: 6_000, // форма не должна меняться столько времени
@@ -18,31 +17,37 @@ export const lp = {
   viewUrl: (id) => `https://my.listperfectly.com/listings/view/${id}`,
   catalogUrl: 'https://my.listperfectly.com/listings',
   listingHref: /\/listings\/(?:view|edit)\/([\w-]+)/,
-  search: 'input[placeholder*="Search everything"]',
-  crosslist: /^\s*crosslist\s*$/i, // кнопка в карточке вещи
-  confirm: /^\s*crosslist\s*$/i, // кнопка с тем же текстом в окне выбора площадок
+  // Подсказка в поле поиска иногда превращается в "null", поэтому ищем и по классу
+  search: 'input[placeholder*="Search everything"], input[class*="_myInput_"]',
+  crosslist: /^\s*crosslist\s*$/i, // такая кнопка есть и в карточке, и в окне выбора
+  market: 'button.market', // иконки площадок: имя видно только в файле картинки
+  marketChecked: 'checked',
+  oneItem: /^\s*1 item selected\s*$/i,
 };
 
 export const platforms = {
   ebay: {
     label: 'eBay',
     hosts: ['ebay.com'],
-    option: /^\s*ebay\s*$/i, // CALIBRATE: на сайте это иконка без подписи
-    title: 'input[name="title"], input[aria-label*="title" i]', // CALIBRATE
-    photos: 'img[src*="ebayimg.com"], [style*="ebayimg.com"]', // CALIBRATE
-    save: /^\s*(save for later|save (as )?draft)\s*$/i, // CALIBRATE
-    savedUrl: /\/sh\/lst\/drafts/i, // CALIBRATE
-    savedText: /draft (was |has been )?saved|saved (to|as|in) (your )?drafts?/i, // CALIBRATE
+    icon: 'ebay',
+    formUrl: /^\/lstng\/?$/,
+    title: 'input[name="title"]',
+    photos: '[id^="uploader-thumbnails-ux__image"][aria-label^="Edit or view photo"]',
+    save: /^\s*save for later\s*$/i,
+    savedUrl: /^\/sh\/lst\/drafts\/?$/,
   },
   grailed: {
     label: 'Grailed',
     hosts: ['grailed.com'],
-    option: /^\s*grailed\s*$/i, // CALIBRATE
-    title: 'input[name="title"], input[placeholder*="title" i]', // CALIBRATE
-    photos: 'img[src*="media-assets.grailed.com"], img[src*="process.fs.grailed.com"]', // CALIBRATE
-    save: /^\s*save (as )?draft\s*$/i, // CALIBRATE
-    savedUrl: /\/drafts\b/i, // CALIBRATE
-    savedText: /draft (was |has been )?saved|saved (to|as|in) (your )?drafts?/i, // CALIBRATE
+    icon: 'grailed',
+    // Только новая вещь или черновик. На странице опубликованной вещи тоже может
+    // быть Save edits, там сохранять нельзя.
+    formUrl: /^\/(sell\/new|drafts\/\d+\/edit)\/?$/,
+    title: 'input[name="title"]',
+    photos: 'button[title="Remove Photo"]',
+    save: /^\s*save (edits|draft|as draft)\s*$/i,
+    savedUrl: /^\/sell\/drafts\/?$/,
+    empty: { pattern: /^\s*department \/ category\s*$/i, note: 'категория не заполнена' },
   },
 };
 

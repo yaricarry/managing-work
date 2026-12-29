@@ -12,26 +12,32 @@ import { Journal } from '../src/journal.mjs';
 import { inspect, Uploader } from '../src/uploader.mjs';
 
 let browser, context, journal, hits, mode;
-const settings = { stepTimeout: 1500, optionalTimeout: 700, tabTimeout: 2500, fillTimeout: 3000, stableMs: 600, saveTimeout: 1500 };
+const settings = { stepTimeout: 1500, tabTimeout: 2500, fillTimeout: 2500, stableMs: 600, saveTimeout: 1500 };
 
-const catalog = `<input placeholder="     Search everything"><table>
-  <tr><td><a href="/listings/edit/1">x</a></td><td>A-12</td></tr>
-  <tr><td><a href="/listings/edit/2">x</a></td><td>A-123</td></tr>
-  <tr><td><a href="/listings/edit/3">x</a></td><td>DUP</td></tr>
-  <tr><td><a href="/listings/edit/4">x</a></td><td>DUP</td></tr></table>`;
-const listing = (sku) => `<p>SKU: ${sku}</p><button onclick="d.hidden=false">Crosslist</button>
-  <div id="d" hidden style="position:fixed;inset:0;background:#000"><label><input type="checkbox" id="e">eBay</label><label><input type="checkbox" id="g" checked>Grailed</label>
-  <button onclick="if(e.checked)window.open('https://www.ebay.com/lstng?s=${sku}');if(g.checked)window.open('https://www.grailed.com/sell?s=${sku}')">Crosslist</button><button onclick="fetch('/PUBLISHED')">End Listing</button></div>`;
+const catalog = `<input class="_myInput_ydvv3_1" placeholder="null"><table>${[[1, 'A-12'], [2, 'A-123'], [3, 'DUP'], [4, 'DUP']]
+  .map(([id, sku]) => `<tr><td><div class="titleRow"><a href="/listings/view/${id}">x</a></div></td><td><a href="/listings/edit/${id}"></a></td><td>${sku}</td></tr>`)
+  .join('')}</table>`;
+const listing = (sku) => `<p>SKU ${sku}</p><button onclick="d.hidden=false">Crosslist</button>
+  <div id="d" hidden style="position:fixed;inset:0;background:#000"><h1>${mode.items ?? 1} Item Selected</h1>
+  ${['depop', 'ebay', 'grailed', 'listperfectly'].map((m) => `<button class="market ${m === 'depop' ? 'checked' : ''}" id="m_${m}"
+    style="width:70px;height:70px;background-image:url(chrome-extension://x/img/marketplaces/${m}.svg)" onclick="this.classList.toggle('checked')"></button>`).join('')}
+  <button onclick="const on=(m)=>document.getElementById('m_'+m).classList.contains('checked');
+    if(on('depop'))fetch('/PUBLISHED');
+    if(on('ebay'))window.open('https://www.ebay.com/lstng?s=${sku}');
+    if(on('grailed'))window.open('https://www.grailed.com${mode.live ? '/listings/5/edit' : '/drafts/7/edit'}?s=${sku}')">Crosslist</button>
+  <button onclick="fetch('/PUBLISHED')">Delist/Relist</button><button onclick="fetch('/PUBLISHED')">End Listing</button><button onclick="fetch('/PUBLISHED')">Update</button>
+  <label><input type="checkbox">Select to Mark Sold</label></div>`;
 const form = (host, sku) => {
-  const img = host === 'ebay' ? 'https://i.ebayimg.com/a.jpg' : 'https://media-assets.grailed.com/a.jpg';
-  const save = host === 'ebay' ? 'Save for later' : 'Save as draft';
-  const act = mode.noConfirm ? '' : host === 'ebay' ? "location='/sh/lst/drafts'" : "document.body.append('Draft saved')";
-  return `<input name="title"><iframe id="f"></iframe><div id="ph"></div>
-  <button onclick="fetch('/PUBLISHED')">${host === 'ebay' ? 'List it' : 'Publish'}</button>
-  <button onclick="fetch('/SAVED');${act}">${mode.badSave ?? save}</button>
+  const eb = host === 'ebay';
+  const act = mode.noConfirm ? '' : `location='${eb ? '/sh/lst/drafts' : '/sell/drafts'}'`;
+  const photo = eb ? '<button id="uploader-thumbnails-ux__image0" aria-label="Edit or view photo 1">Main</button>' : '<button title="Remove Photo">×</button>';
+  return `<input name="title"><iframe id="f"></iframe><div id="ph"></div><button aria-label="Empty Slot. Upload Photo"></button>
+  ${eb ? '' : '<button>Department / Category</button><button class="selectAddressButton">HOME ADDRESS</button>'}
+  <button onclick="fetch('/PUBLISHED')">${eb ? 'List it' : 'PUBLISH'}</button>
+  <button onclick="fetch('/SAVED');${act}">${mode.badSave ?? (eb ? 'Save for later' : 'SAVE EDITS')}</button>
   <script>setTimeout(()=>{document.querySelector('input').value='Nice jacket';
   f.contentDocument.body.innerText='desc ${mode.wrongSku ? 'OTHER' : sku}';
-  ph.innerHTML='${mode.noPhotos ? '' : `<img src="${img}">`}'},300)</script>`;
+  ph.innerHTML='${mode.noPhotos ? '' : photo}'},300)</script>`;
 };
 
 before(async () => {
@@ -57,7 +63,8 @@ beforeEach(async () => {
     const id = u.pathname.match(/view\/(\d)/)?.[1];
     if (id) return html(listing({ 1: 'A-12', 2: 'A-123' }[id] ?? 'DUP'));
     if (u.pathname === '/lstng') return html(form('ebay', u.searchParams.get('s')));
-    if (u.pathname === '/sell') return html(form('grailed', u.searchParams.get('s')));
+    if (/drafts$/.test(u.pathname)) return html(mode.notListed ? 'Drafts: empty' : 'Drafts: Nice jacket');
+    if (/^\/(drafts|listings)\/\d\/edit$/.test(u.pathname) && u.hostname.includes('grailed')) return html(form('grailed', u.searchParams.get('s')));
     return html('');
   });
 });
@@ -84,7 +91,7 @@ test('check ничего не сохраняет', async () => {
   assert.deepEqual(hits, []);
 });
 
-for (const [name, m, why] of [['чужой SKU в форме', { wrongSku: true }, /SKU: нет, фото: 1/], ['нет фото', { noPhotos: true }, /SKU: есть, фото: 0/], ['кнопка не та', { badSave: 'Save draft & publish' }, /не нашёл кнопку сохранения/]])
+for (const [name, m, why] of [['чужой SKU в форме', { wrongSku: true }, /страница: та, название: есть, SKU: нет, фото: 1/], ['нет фото', { noPhotos: true }, /SKU: есть, фото: 0/], ['кнопка не та', { badSave: 'Save draft & publish' }, /не нашёл кнопку сохранения/]])
   test(`не сохраняет: ${name}`, async () => {
     mode = m;
     const r = await go(['A-12']);
@@ -93,6 +100,27 @@ for (const [name, m, why] of [['чужой SKU в форме', { wrongSku: true 
     assert.deepEqual(hits, []);
     assert.deepEqual(statuses(await go(['A-12'])), ['A-12/ebay:skipped', 'A-12/grailed:skipped']);
   });
+
+test('Grailed: предупреждает о категории, опубликованную вещь не трогает', async () => {
+  assert.match((await go(['A-12'], { only: ['grailed'] }))[0].note, /категория не заполнена/);
+  hits = [];
+  mode = { live: true };
+  const r = await go(['A-123'], { only: ['grailed'] });
+  assert.match(r[0].note, /страница: не та/);
+  assert.deepEqual(hits, []);
+});
+
+test('в окне LP выбрана не одна вещь: Crosslist не подтверждён', async () => {
+  mode = { items: 2 };
+  const r = await go(['A-12']);
+  assert.match(r[0].note, /не одна вещь/);
+  assert.ok(!context.pages().some((p) => /ebay|grailed/.test(p.url())));
+});
+
+test('список черновиков без нашей вещи: unclear', async () => {
+  mode = { notListed: true };
+  assert.deepEqual(statuses(await go(['A-12'], { only: ['ebay'] })), ['A-12/ebay:unclear']);
+});
 
 test('без подтверждения — unclear, без автоповтора', async () => {
   mode = { noConfirm: true };
@@ -117,13 +145,13 @@ test('запрос входа на eBay не мешает Grailed', async () => 
 
 test('inspect не выдаёт введённые значения', async () => {
   const p = await context.newPage();
-  await p.goto('https://www.grailed.com/sell?s=SECRET');
+  await p.goto('https://www.grailed.com/drafts/7/edit?s=SECRET');
   await p.waitForTimeout(500);
   await p.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button><img alt="g-icon" src="/icons/grailed.svg?x=1"></button>'));
   const s = JSON.stringify(await inspect(context));
   assert.match(s, /g-icon \/icons\/grailed\.svg/);
-  assert.match(s, /Save as draft/);
-  assert.doesNotMatch(s, /Nice jacket|SECRET/);
+  assert.match(s, /SAVE EDITS/);
+  assert.doesNotMatch(s, /Nice jacket|SECRET|HOME ADDRESS/);
 });
 
 test('запрещённую кнопку не нажимает, даже если она прописана в настройках', async () => {

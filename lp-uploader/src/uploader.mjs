@@ -113,7 +113,11 @@ export class Uploader {
       await sleep(700);
       const rows = await page.evaluate(() =>
         [...document.querySelectorAll('a[href*="/listings/"]')].map((a) => {
-          const row = a.closest('tr, li, article, [role=row], [class*=card i], [class*=row i]') ?? a;
+          // Поднимаемся, пока внутри ссылки только на одну вещь: это её строка
+          const one = (el) =>
+            new Set([...el.querySelectorAll('a[href*="/listings/view/"]')].map((x) => x.pathname)).size <= 1;
+          let row = a;
+          while (row.parentElement && row.parentElement !== document.body && one(row.parentElement)) row = row.parentElement;
           return { href: a.href, text: row.innerText };
         }),
       );
@@ -134,28 +138,37 @@ export class Uploader {
     const button = await findOne(page, lp.crosslist, this.s.stepTimeout);
     if (!button) throw new Error('Не нашёл кнопку Crosslist в карточке LP.');
     await safeClick(button, 'Crosslist');
-    const dialog = page.getByRole('dialog').filter({ visible: true });
-    const scope = await dialog
-      .first()
-      .waitFor({ timeout: this.s.optionalTimeout })
-      .then(() => dialog.last(), () => page);
-    let checkboxes = false;
-    for (const [name, p] of Object.entries(platforms)) {
-      const wanted = names.includes(name);
-      const opt = await findOne(scope, p.option, wanted ? this.s.optionalTimeout : 0);
-      if (!opt && wanted) throw new Error(`Не нашёл ${p.label} в окне выбора площадок LP.`);
-      if (!opt) continue;
-      const isBox = await opt.first().evaluate((e) => e.type === 'checkbox' || e.getAttribute('role') === 'checkbox');
-      if (isBox) {
-        checkboxes = true;
-        await opt.setChecked(wanted);
-      } else if (wanted) await safeClick(opt, p.label);
-    }
-    if (checkboxes) {
-      const ok = await findOne(scope, lp.confirm, this.s.optionalTimeout);
-      if (!ok) throw new Error('Площадки выбраны, но кнопка подтверждения Crosslist не найдена.');
-      await safeClick(ok, 'подтверждение Crosslist');
-    }
+    const markets = page.locator(lp.market);
+    await markets.first().waitFor({ timeout: this.s.stepTimeout }).catch(() => {
+      throw new Error('Окно выбора площадок LP не открылось. Проверьте расширение List Perfectly.');
+    });
+    const read = () =>
+      markets.evaluateAll(
+        (els, cls) =>
+          els.map((e) => ({
+            name: getComputedStyle(e).backgroundImage.match(/\/([\w-]+)\.svg/)?.[1] ?? '',
+            checked: e.classList.contains(cls),
+          })),
+        lp.marketChecked,
+      );
+    const wanted = names.map((n) => platforms[n].icon).sort();
+    const list = await read();
+    for (const name of wanted)
+      if (list.filter((m) => m.name === name).length !== 1) throw new Error(`Не нашёл иконку ${name} в окне выбора LP.`);
+    for (const [i, m] of list.entries())
+      if (m.checked !== wanted.includes(m.name)) await markets.nth(i).click();
+    await sleep(300);
+    // Последняя проверка перед Crosslist: одна вещь, только нужные площадки, без Mark Sold
+    const chosen = (await read()).filter((m) => m.checked).map((m) => m.name).sort();
+    if (chosen.join() !== wanted.join())
+      throw new Error(`В окне LP выбраны не те площадки: ${chosen.join(', ') || 'ничего'}. Crosslist не подтверждён.`);
+    if ((await page.getByRole('heading', { name: lp.oneItem }).count()) !== 1)
+      throw new Error('В окне LP выбрана не одна вещь. Crosslist не подтверждён.');
+    if (await page.getByLabel(/mark sold/i).isChecked({ timeout: 1000 }).catch(() => false))
+      throw new Error('В окне LP включено Mark Sold. Crosslist не подтверждён.');
+    const ok = await findOne(page, lp.crosslist, this.s.stepTimeout);
+    if (!ok) throw new Error('Не нашёл кнопку Crosslist в окне выбора.');
+    await safeClick(ok, 'Crosslist в окне выбора');
   }
 
   async waitForTab(before, p) {
@@ -174,7 +187,7 @@ export class Uploader {
     const end = Date.now() + this.s.fillTimeout;
     let last = '';
     let since = Date.now();
-    let state = { title: '', hasSku: false, photos: 0 };
+    let state = { page: false, title: '', hasSku: false, photos: 0 };
     await tab.bringToFront();
     do {
       assertLoggedIn(tab, p.label);
@@ -184,31 +197,34 @@ export class Uploader {
         .inputValue({ timeout: 500 })
         .catch(() => '');
       const photos = await tab.locator(p.photos).count().catch(() => 0);
-      state = { title: title.trim(), hasSku: re.test(text), photos };
+      state = { page: p.formUrl.test(new URL(tab.url()).pathname), title: title.trim(), hasSku: re.test(text), photos };
       const now = JSON.stringify([state, text.length]);
       if (now !== last) {
         last = now;
         since = Date.now();
-      } else if (state.title && state.hasSku && photos >= this.s.minPhotos && Date.now() - since >= this.s.stableMs)
+      } else if (state.page && state.title && state.hasSku && photos >= this.s.minPhotos && Date.now() - since >= this.s.stableMs)
         return state;
       await sleep(500);
     } while (Date.now() < end);
     throw new Error(
-      `${p.label}: форма не готова (название: ${state.title ? 'есть' : 'нет'}, SKU: ${state.hasSku ? 'есть' : 'нет'}, фото: ${state.photos}). Не сохраняю, вкладка оставлена.`,
+      `${p.label}: форма не готова (страница: ${state.page ? 'та' : 'не та'}, название: ${state.title ? 'есть' : 'нет'}, SKU: ${state.hasSku ? 'есть' : 'нет'}, фото: ${state.photos}). Не сохраняю, вкладка оставлена.`,
     );
   }
 
-  async save(tab, p) {
+  async save(tab, p, sku, title) {
     const button = await findOne(tab, p.save, this.s.stepTimeout);
     if (!button) throw new Error(`${p.label}: не нашёл кнопку сохранения черновика. Вкладка оставлена.`);
-    const hadText = p.savedText.test(await fullText(tab));
+    if (!p.formUrl.test(new URL(tab.url()).pathname)) throw new Error(`${p.label}: это не страница черновика. Не сохраняю.`);
     await safeClick(button, 'сохранить черновик');
     return async () => {
       const end = Date.now() + this.s.saveTimeout;
       do {
         if (tab.isClosed()) return false;
-        if (onHost(tab.url(), p.hosts) && p.savedUrl.test(new URL(tab.url()).pathname)) return true;
-        if (!hadText && p.savedText.test(await fullText(tab))) return true;
+        // Площадка вернула нас в список черновиков, и вещь в нём есть
+        if (onHost(tab.url(), p.hosts) && p.savedUrl.test(new URL(tab.url()).pathname)) {
+          const text = await fullText(tab);
+          if (text.includes(title) || skuPattern(sku).test(text)) return true;
+        }
         await sleep(300);
       } while (Date.now() < end);
       return false;
@@ -252,13 +268,14 @@ export class Uploader {
         try {
           const tab = await this.waitForTab(before, p);
           const form = await this.waitForForm(tab, p, sku);
-          const info = `«${form.title}», фото: ${form.photos}`;
+          const empty = p.empty && (await findOne(tab, p.empty.pattern, 0));
+          const info = `«${form.title}», фото: ${form.photos}${empty ? `, ${p.empty.note}` : ''}`;
           if (checkOnly) {
             this.journal.set(sku, name, 'started', 'проверка без сохранения');
             add(name, 'checked', `${info}. Не сохранено, вкладка открыта`);
             continue;
           }
-          const confirmed = await this.save(tab, p);
+          const confirmed = await this.save(tab, p, sku, form.title);
           this.journal.set(sku, name, 'unclear', info);
           if (await confirmed()) {
             this.journal.set(sku, name, 'saved', info);
@@ -305,6 +322,7 @@ export async function inspect(context) {
               if (e.labels?.length) o.label = e.labels[0].innerText.trim().slice(0, 80);
               if (/^(BUTTON|A|H1|H2|H3)$/.test(e.tagName) || /button|checkbox|menuitem|tab$|status|alert/.test(o.role ?? ''))
                 o.text = e.innerText.trim().slice(0, 80);
+              if (/address/i.test(o.class ?? '')) delete o.text; // адрес продавца не собираем
               if (e.tagName === 'A') o.path = e.pathname;
               // Иконка без подписи: чем её можно опознать и выбрана ли она
               if (!o.text && /^(BUTTON|A)$/.test(e.tagName)) {
