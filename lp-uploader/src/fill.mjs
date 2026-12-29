@@ -2,6 +2,7 @@ import { suggest } from './ai.mjs';
 import { expandFields, readForm } from './fields.mjs';
 import { fillMeasurements } from './measurements.mjs';
 import { applyRules } from './rules.mjs';
+import { yesNo } from './yesno.mjs';
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 // Возраст вещи не указан, поэтому такие варианты ИИ не предлагаем. None — это «пусто».
@@ -44,6 +45,9 @@ const countries = [['Turkey', 'Türkiye', 'Turkiye'], ['United States', 'USA', '
   ['United Kingdom', 'UK', 'Great Britain', 'England'], ['Czech Republic', 'Czechia'], ['South Korea', 'Korea', 'Korea, Republic of'],
   ['Vietnam', 'Viet Nam'], ['Macau', 'Macao'], ['North Macedonia', 'Macedonia']];
 
+const aliases = (field, value) => (/^country of origin$/i.test(field)
+  ? [value, ...(countries.find((c) => c.some((x) => same(x, value))) ?? []).filter((x) => !same(x, value))] : [value]);
+
 const ebay = {
   button: (tab, field) => tab.locator(`button[name=${JSON.stringify(`attributes.${field}`)}]`),
   menu: (tab) => tab.locator('.fake-menu-button__menu').filter({ visible: true }),
@@ -57,20 +61,40 @@ const ebay = {
     await ebay.open(tab, field);
     await until(() => ebay.items(tab).count(), 3000);
     const list = await optionTexts(ebay.items(tab));
+    const multi = (await ebay.items(tab).first().getAttribute('role').catch(() => '')) === 'menuitemcheckbox';
     const total = Number((await ebay.menu(tab).textContent()).match(/total (\d+) options/)?.[1] ?? list.length);
     await close(tab, ebay.menu(tab));
     if (!list.length) return { manual: 'этот список выберите сами' };
-    return total > list.length ? {} : { options: list }; // длинный список виден не весь: ищем через поиск
+    return total > list.length ? { multi } : { options: list, multi }; // длинный список виден не весь: ищем через поиск
   },
-  async pick(tab, field, value) {
-    await ebay.open(tab, field);
-    if (!(await clickOption(ebay.items(tab), value, 800))) {
-      await ebay.menu(tab).locator('input[name^="search-box"]').fill(value);
-      await clickOption(ebay.items(tab), value, 4000);
+  async pick(tab, f, value) {
+    const picked = [];
+    for (const v of f.multi ? value.split(' | ') : [value]) {
+      if (!(await ebay.menu(tab).count())) await ebay.open(tab, f.name);
+      const search = ebay.menu(tab).locator('input[name^="search-box"]');
+      if (await search.count()) await search.fill('');
+      let hit = await clickOption(ebay.items(tab), v, 800);
+      if (hit) picked.push(v);
+      for (const text of hit || !(await search.count()) ? [] : aliases(f.name, v)) {
+        await search.fill(text);
+        if ((hit = await clickOption(ebay.items(tab), text, 4000))) {
+          picked.push(text);
+          break;
+        }
+      }
+      await tab.waitForTimeout(200);
     }
     await close(tab, ebay.menu(tab));
+    return picked.join(' | '); // то, чего на сайте не нашлось, не ждём
   },
-  current: (tab, field) => ebay.button(tab, field).innerText(),
+  async current(tab, f) {
+    if (!f.multi) return ebay.button(tab, f.name).innerText();
+    // На кнопке несколько значений могут быть сокращены, поэтому смотрим отметки в самом списке
+    await ebay.open(tab, f.name);
+    const checked = await optionTexts(ebay.menu(tab).locator('[role^="menuitem"][aria-checked="true"]'));
+    await close(tab, ebay.menu(tab));
+    return [...new Set(checked)].join(' | ');
+  },
 };
 
 // Пустой список узнаём по подписи: набор списков зависит от категории. После выбора
@@ -92,7 +116,7 @@ const grailed = {
   countryItems: (tab) => tab.locator('[class*="CountryOfOrigin"] li, [class*="CountryOfOrigin"][role="menuitem"], [class*="suggestionsContainer"] [role="menuitem"], [role="option"]').filter({ visible: true }),
   async pickCountry(tab, value) {
     const input = grailed.country(tab);
-    for (const name of [value, ...(countries.find((c) => c.some((x) => same(x, value))) ?? []).filter((x) => !same(x, value))]) {
+    for (const name of aliases('Country of origin', value)) {
       await input.click({ timeout: 5000 });
       await input.fill('');
       await input.pressSequentially(name, { delay: 30 });
@@ -132,7 +156,7 @@ const grailed = {
     await close(tab, grailed.menu(tab));
     return options.length ? { options } : { manual: 'список не прочитался' };
   },
-  async pick(tab, field, value) {
+  async pick(tab, { name: field }, value) {
     if (field === 'Country of origin') return grailed.pickCountry(tab, value);
     if (field === 'Designer') {
       await grailed.designer(tab).click({ timeout: 5000 });
@@ -152,7 +176,7 @@ const grailed = {
     await clickOption(grailed.items(tab), option, 3000);
     await close(tab, grailed.menu(tab));
   },
-  async current(tab, field) {
+  async current(tab, { name: field }) {
     if (field === 'Country of origin') return grailed.country(tab).inputValue();
     if (field !== 'Designer') return grailed.lists(tab).nth(places.get(tab)[field]).innerText();
     // Просто набранный текст не считается: дизайнер должен быть выбран из списка
@@ -162,6 +186,10 @@ const grailed = {
 };
 
 const sites = { ebay, grailed };
+const sameSet = (a, b) => {
+  const set = (t) => t.split(' | ').map((x) => x.trim().toLowerCase()).sort().join('|');
+  return set(a) === set(b);
+};
 
 // Заполняет пустые поля открытой формы. Не сохраняет и не публикует.
 // Итог по каждому полю: filled, empty, rule, check.
@@ -181,11 +209,12 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
       for (const f of skipped) done(f, 'rule', '', f.why);
       const fields = [];
       for (const f of allowed.filter((x) => !rows.has(x.name))) {
-        if (!(await site.enabled(tab, f.name))) continue;
+        const ops = f.kind === 'yesno' ? yesNo : site;
+        if (!(await ops.enabled(tab, f.name))) continue;
         try {
-          const r = await site.options(tab, f.name);
+          const r = await ops.options(tab, f.name);
           if (r.manual) done(f, 'empty', '', r.manual);
-          else fields.push({ ...f, options: r.options?.filter((o) => !hiddenOptions.test(o)) });
+          else fields.push({ ...f, multi: r.multi, options: r.options?.filter((o) => !hiddenOptions.test(o)) });
         } catch (e) {
           if (e.stop) throw e;
           await close(tab, site.menu(tab));
@@ -196,29 +225,37 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
         for (const f of allowed) if (!rows.has(f.name)) done(f, 'empty', '', 'сначала нужна категория');
         break;
       }
-      log(`${label}: ИИ смотрит вещь (${fields.map((f) => f.name).join(', ')}), это может занять пару минут…`);
-      for (const f of await ask({ ...form, platform: label, fields })) {
-        if (!f.value) {
-          done(f, 'empty', '', f.reason);
-          continue;
-        }
-        let error = '';
+      const put = async (f) => {
+        if (!f.value) return done(f, 'empty', '', f.reason);
+        const ops = f.kind === 'yesno' ? yesNo : site;
+        let problem = '';
+        let unsure = false;
         try {
-          f.value = (await site.pick(tab, f.name, f.value)) || f.value;
+          f.value = (await ops.pick(tab, f, f.value)) || f.value;
         } catch (e) {
           if (e.stop) throw e;
-          error = e.message.split('\n')[0];
+          problem = e.message.split('\n')[0];
+          unsure = e.unsure;
           debug = e.debug ?? debug;
           await close(tab, site.menu(tab));
         }
         // Верим только тому, что теперь показывает сама форма
-        if (await until(async () => same(await site.current(tab, f.name), f.value), error ? 500 : 4000)) done(f, 'filled', f.value, f.reason);
-        else {
-          const stillEmpty = (await readForm(tab, name)).fields.some((x) => x.name === f.name);
-          if (stillEmpty) done(f, 'empty', '', error || `«${f.value}» не нашлось в списке сайта`);
-          else done(f, 'check', await site.current(tab, f.name), `ожидалось «${f.value}», проверьте`);
+        try {
+          if (await until(async () => sameSet(await ops.current(tab, f), f.value), problem || f.multi ? 0 : 4000)) return done(f, 'filled', f.value, f.reason);
+          const stillEmpty = !unsure && (await readForm(tab, name)).fields.some((x) => x.name === f.name);
+          if (stillEmpty) return done(f, 'empty', '', problem || `«${f.value}» не нашлось в списке сайта`);
+          return done(f, 'check', await ops.current(tab, f), problem || `ожидалось «${f.value}», проверьте`);
+        } catch (e) {
+          if (e.stop) throw e;
+          await close(tab, site.menu(tab));
+          return done(f, 'check', '', 'не удалось перечитать поле');
         }
-      }
+      };
+      for (const f of fields.filter((x) => x.value)) await put(f);
+      const questions = fields.filter((x) => !x.value);
+      if (!questions.length) continue;
+      log(`${label}: ИИ смотрит вещь (${questions.map((f) => f.name).join(', ')}), это может занять пару минут…`);
+      for (const f of await ask({ ...form, platform: label, fields: questions })) await put(f);
     }
   } catch (e) {
     error = e.message.split('\n')[0];

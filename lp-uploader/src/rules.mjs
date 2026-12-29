@@ -12,7 +12,11 @@ export const skipRules = [
   },
   {
     why: 'не указано: нельзя утверждать без документов',
-    fields: /\b(country|origin|year|vintage|decade|era|edition|authenticity|signed|provenance|rare|handmade|customi[sz]ed|personali[sz]ed)\b/i,
+    fields: /\b(country|origin|year|vintage|decade|era|edition|authenticity|signed|provenance|rare|handmade|customi[sz]ed|personali[sz](ed|e|ation)|personalization instructions)\b/i,
+  },
+  {
+    why: 'никогда не заполняем',
+    fields: /\bprop(osition)? 65\b/i,
   },
   {
     why: 'не указано: код или артикул',
@@ -25,12 +29,39 @@ export const skipRules = [
 ];
 
 // Особые указания: важнее запретов выше. best — выбрать ближайший вариант, а не оставлять пустым.
+// value — всегда ставить это значение без ИИ.
+// Для eBay список составлен по пометкам пользователя на форме Jeans 30.12.2026.
+const fromLabel = 'Look closely at every label and tag photo.';
+const closest = 'Always answer: judge by the photos and choose the closest option.';
 export const hints = [
   {
-    platforms: ['grailed'],
+    platforms: ['grailed', 'ebay'],
     fields: /^country of origin$/i,
-    hint: 'Look closely at every label and tag photo for "Made in ..." in any language. Answer with the English country name only if that text is readable there or in the description. Never infer it from the brand, and do not mistake a brand city or address for it.',
+    hint: `${fromLabel} Find "Made in ..." in any language. Answer with the English country name only if that text is readable there or in the description. Never infer it from the brand, and do not mistake a brand city or address for it.`,
   },
+  {
+    platforms: ['ebay'],
+    fields: /^material$/i,
+    hint: `${fromLabel} Answer only from a readable composition label or from the title or description. Never guess fibres from how the fabric looks.`,
+  },
+  {
+    platforms: ['ebay'],
+    fields: /^garment care$/i,
+    hint: `${fromLabel} Answer only from readable care text or clearly visible care symbols.`,
+  },
+  {
+    platforms: ['ebay'],
+    fields: /^vintage$/i,
+    hint: 'Vintage means at least 20 years old. Yes only with dated evidence on a label or in the text. No only when a label or the text shows the item is newer. Otherwise leave empty.',
+  },
+  {
+    platforms: ['ebay'],
+    fields: /^handmade$/i,
+    hint: 'No when a brand or factory label is visible. Yes only when the text says it is handmade.',
+  },
+  { platforms: ['ebay'], fields: /^personalize$/i, value: 'No', why: 'готовая вещь, без персонализации' },
+  { platforms: ['ebay'], fields: /^(theme|season|pattern|fit)$/i, best: true, hint: closest },
+  { platforms: ['ebay'], fields: /^(features|accents|closure|pocket type)$/i, hint: 'Only what is clearly visible in the photos or written in the text.' },
   {
     platforms: ['grailed', 'ebay'],
     fields: /^style$/i,
@@ -48,7 +79,7 @@ export function applyRules(fields, platform) {
     const special = hints.find((h) => h.platforms.includes(platform) && h.fields.test(f.name));
     const rule = !special && skipRules.find((r) => r.fields.test(f.name));
     if (rule) skipped.push({ ...f, why: rule.why });
-    else ask.push(special ? { ...f, hint: special.hint, best: special.best } : f);
+    else ask.push(special ? { ...f, hint: special.hint, best: special.best, value: special.value, reason: special.why } : f);
   }
   return { ask, skipped };
 }

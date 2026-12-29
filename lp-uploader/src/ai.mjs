@@ -30,7 +30,7 @@ const prompt = ({ platform, title, description, fields, photos }) => `You fill i
 First open every photo with the Read tool: ${photos.join(', ')}
 
 Return exactly one entry for each of these fields, with the name copied verbatim:
-${fields.map((f) => `- ${f.name}${f.options?.length ? ` (choose one of: ${f.options.join(' | ')})` : ''}${f.hint ? `. ${f.hint}` : ''}`).join('\n')}
+${fields.map((f) => `- ${f.name}${f.options?.length ? ` (choose ${f.multi ? 'one to three' : 'one'} of: ${f.options.join(' | ')})` : ''}${f.multi ? '. Several values are allowed: separate them with " | ", at most three' : ''}${f.hint ? `. ${f.hint}` : ''}`).join('\n')}
 
 Rules:
 - Give a value only when a photo, the title or the description clearly shows it. Otherwise return value "" and source "none". An empty field is better than a guess. An instruction next to a field overrides this rule for that field.
@@ -75,7 +75,12 @@ export function checkAnswer(answer, fields) {
     const a = answer?.fields?.find((x) => x.name === f.name);
     let value = ((f.best || a?.source !== 'none') && a?.value?.trim()) || '';
     let reason = a?.reason ?? 'ИИ не ответил по этому полю';
-    if (value && f.options?.length) {
+    if (value && f.multi) {
+      const parts = [...new Set(value.split('|').map((v) => v.trim()).filter(Boolean))].slice(0, 3)
+        .map((v) => (f.options ? f.options.find((o) => o.toLowerCase() === v.toLowerCase()) : v)).filter(Boolean);
+      if (!parts.length) reason = `«${value}» нет в списке сайта`;
+      value = parts.join(' | ');
+    } else if (value && f.options?.length) {
       const hit = f.options.find((o) => o.toLowerCase() === value.toLowerCase());
       if (!hit) reason = `«${value}» нет в списке сайта`;
       value = hit ?? '';

@@ -125,3 +125,49 @@ test('Grailed: замеры с подписями; в категории без 
   assert.deepEqual(byField(f), { Style: 'empty:', 'Замер: Waist': 'empty:', 'Замер: Front Rise': 'empty:' }); // список макета не раскрывается
   assert.equal(await tab.title(), 'Select a Style');
 });
+
+// Настоящую разметку кнопок Yes / No мы не видели, поэтому проверяем три вероятных вида.
+const pair = {
+  кнопки: (n) => `<div class="row"><div><button class="fake-link">${n}</button><span>~ 2.6K searches</span></div><div>${['Yes', 'No'].map((v) =>
+    `<button aria-pressed="false" onclick="this.setAttribute('aria-pressed',true)">${v}</button>`).join('')}</div></div>`,
+  радио: (n) => `<div class="row"><p>${n}</p><p>Trending</p><div>${['Yes', 'No'].map((v) => `<label><input type="radio" name="${n}" value="${v}">${v}</label>`).join('')}</div></div>`,
+  классы: (n) => `<div class="row"><p>${n}</p>${['Yes', 'No'].map((v) => `<button class="chip" onclick="this.className='chip chip--selected'">${v}</button>`).join('')}</div>`,
+};
+for (const [kind, html] of Object.entries(pair))
+  test(`eBay Yes / No: ${kind}`, async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(`<input name="title" value="J">${['Yes', 'No'].map((v) => `<button onclick="document.title='WRONG'">${v}</button>`).join('')}
+      <button name="attributes.Type">Jeans</button>${html('Vintage')}${html('Handmade')}${html('Personalize')}
+      <h2>CONDITION</h2><div><p>Allow offers</p><button onclick="document.title='WRONG'">Yes</button><button onclick="document.title='WRONG'">No</button></div>`);
+    const calls = [];
+    const r = await fillForm(tab, 'ebay', { ask: answer({ Handmade: 'No' }, calls) });
+    assert.deepEqual(byField(r), { Personalize: 'filled:No', Vintage: 'empty:', Handmade: 'filled:No' });
+    assert.deepEqual(calls[0].map((x) => x.name), ['Vintage', 'Handmade']);
+    assert.equal(await tab.title(), '');
+    const again = (await listFields(tab, 'ebay')).fields.filter((x) => x.kind === 'Yes / No').map((x) => [x.name, x.filled]);
+    assert.deepEqual(again, [['Vintage', false], ['Handmade', true], ['Personalize', true]]);
+  });
+
+test('eBay Yes / No: непонятное состояние — «проверьте», а не «заполнено»', async () => {
+  const tab = await browser.newPage();
+  await tab.setContent('<input name="title" value="J"><button name="attributes.Type">Jeans</button><div><p>Handmade</p><button>Yes</button><button>No</button></div>');
+  const r = await fillForm(tab, 'ebay', { ask: answer({ Handmade: 'No' }) });
+  assert.deepEqual(byField(r), { Handmade: 'check:' });
+  assert.match(r.debug, /Yes/);
+});
+
+test('eBay: несколько значений и страна под другим именем', async () => {
+  const tab = await browser.newPage();
+  await tab.setContent(`<input name="title" value="J"><button name="attributes.Features" style="width:99px;height:20px"></button><button name="attributes.Country of Origin" style="width:99px;height:20px"></button><script>
+  const all={Features:['Pockets','Stretch','Lined'],'Country of Origin':Array.from({length:60},(_,i)=>'C'+i).concat('Türkiye')},sel=new Set();let pop;
+  const shut=()=>{pop?.remove();pop=null};
+  document.querySelectorAll('[name^="attributes."]').forEach(b=>b.onclick=()=>{if(pop)return shut();const n=b.name.slice(11),multi=n==='Features';pop=document.createElement('div');pop.className='fake-menu-button__menu';b.after(pop);
+   pop.innerHTML='<input name="search-box-x"><div class="l"></div>';
+   const draw=()=>{const l=all[n].filter(x=>x.toLowerCase().includes(pop.querySelector('input').value.toLowerCase()));
+    pop.querySelector('.l').innerHTML='<p>All options (total '+l.length+' options)</p><span name="options-x">'+l.slice(0,50).map(x=>'<div role="menuitem'+(multi?'checkbox':'radio')+'" aria-checked="'+sel.has(x)+'">'+x+'</div>').join('')+'</span>';
+    pop.querySelectorAll('[role^=menuitem]').forEach(e=>e.onclick=()=>{const v=e.textContent;if(multi){sel.has(v)?sel.delete(v):sel.add(v);b.textContent=sel.size+' selected';draw()}else{b.textContent=v;shut()}})};
+   pop.querySelector('input').oninput=draw;draw()});
+  addEventListener('keydown',e=>e.key==='Escape'&&shut());</script>`);
+  const r = await fillForm(tab, 'ebay', { ask: answer({ Features: 'Pockets | Lined', 'Country of Origin': 'Turkey' }) });
+  assert.deepEqual(byField(r), { Features: 'filled:Pockets | Lined', 'Country of Origin': 'filled:Türkiye' });
+});

@@ -1,5 +1,6 @@
 import { platforms } from './config.mjs';
 import { readMeasurements } from './measurements.mjs';
+import { readYesNo } from './yesno.mjs';
 
 // Часть характеристик eBay спрятана под Show more. Берём только ту кнопку, что стоит
 // между последней характеристикой и следующим разделом формы.
@@ -25,7 +26,13 @@ export async function expandFields(tab, name) {
 }
 
 // Все поля формы, заполненные и пустые. Введённые значения не возвращает, кроме категории.
-export const listFields = async (tab, name) => (name === 'ebay' ? listEbay(tab) : listGrailed(tab));
+export const listFields = async (tab, name) => {
+  if (name === 'grailed') return listGrailed(tab);
+  const form = await listEbay(tab);
+  const pairs = await readYesNo(tab);
+  const fields = form.fields.filter((f) => !pairs.some((p) => p.name === f.name));
+  return { ...form, fields: [...fields, ...pairs.map((p) => ({ name: p.name, required: false, filled: p.filled, kind: 'Yes / No' }))] };
+};
 
 async function listGrailed(tab) {
   const empty = (await readForm(tab, 'grailed')).fields;
@@ -73,6 +80,7 @@ export async function readForm(tab, name) {
           required: Boolean(optional && b.compareDocumentPosition(optional) & Node.DOCUMENT_POSITION_FOLLOWING),
         }));
     });
+    for (const pair of await readYesNo(tab)) if (!pair.filled) fields.push({ name: pair.name, required: false, kind: 'yesno' });
     const photoUrls = await tab.locator(p.photos).evaluateAll((els) =>
       els.map((e) => {
         const src = getComputedStyle(e).backgroundImage.match(/url\("?(https:[^")]+)/)?.[1] ?? e.querySelector('img')?.src;

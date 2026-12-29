@@ -103,7 +103,7 @@ async function main() {
       console.log(`\n${platforms[name].label}, категория: ${form.category || 'не выбрана'}, полей: ${fields.length}, из них замеров: ${fields.filter((f) => f.kind === 'замер').length}`);
       console.table(fields.map((f) => ({
         поле: f.name, обязательное: f.required ? 'да' : '', сейчас: f.filled ? 'заполнено' : 'пусто',
-        'если пусто': f.rule ? `не трогать: ${f.rule}` : { список: 'заполняет ИИ', замер: 'число из описания' }[f.kind] ?? 'вручную' })));
+        'если пусто': f.rule ? `не трогать: ${f.rule}` : { список: 'заполняет ИИ', 'Yes / No': applyRules([f], name).ask[0]?.value ? `всегда ${applyRules([f], name).ask[0].value}` : 'заполняет ИИ', замер: 'число из описания' }[f.kind] ?? 'вручную' })));
     }
     saveData('fields', result);
   } else if (cmd === 'status') {

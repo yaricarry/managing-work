@@ -15,11 +15,11 @@ test('правила: замеры и неуказанное не доходят
   assert.ok(skipped.every((x) => x.why));
 });
 
-test('особые указания: страна только на Grailed, Style не остаётся пустым', () => {
+test('особые указания: Style не остаётся пустым', () => {
   const g = applyRules(f('Country of origin', 'Style', 'Material'), 'grailed');
   assert.deepEqual(g.ask.map((x) => x.name), ['Country of origin', 'Style']);
   assert.ok(g.ask.every((x) => x.hint));
-  assert.deepEqual(applyRules(f('Country of Origin', 'Style'), 'ebay').ask.map((x) => x.name), ['Style']);
+  assert.deepEqual(applyRules(f('Country of Origin', 'Style'), 'ebay').ask.map((x) => x.name), ['Country of Origin', 'Style']);
   const r = checkAnswer({ fields: [{ name: 'Style', value: 'basics', source: 'none' }, { name: 'Country of origin', value: 'Italy', source: 'none' }] },
     [{ name: 'Style', best: true, options: ['Basics'] }, { name: 'Country of origin' }]);
   assert.deepEqual(r.map((x) => x.value), ['Basics', '']);
@@ -33,4 +33,21 @@ test('ответ ИИ: чужие поля, догадки и значения �
     { name: 'Material', value: 'Cotton', source: 'photo', reason: '' },
   ] }, [{ name: 'Fit', options: ['Regular', 'Slim'] }, { name: 'Closure', options: ['Button', 'Zip'] }, { name: 'Style' }, { name: 'Pattern' }]);
   assert.deepEqual(r.map((x) => [x.name, x.value]), [['Fit', 'Slim'], ['Closure', ''], ['Style', ''], ['Pattern', '']]);
+});
+
+test('eBay Jeans: зачёркнутое пользователем запрещено, остальное разрешено', () => {
+  const no = ['Inseam', 'Waist Size', 'Model', 'Fabric Type', 'Fabric Wash', 'Product Line', 'Rise', 'Personalization Instructions',
+    'California Prop 65 Warning', 'Fabric Weight', 'MPN', 'Unit Quantity', 'Unit Type', 'UPC'];
+  const yes = ['Style', 'Type', 'Fit', 'Leg Style', 'Theme', 'Country of Origin', 'Features', 'Material', 'Closure', 'Vintage', 'Accents',
+    'Pattern', 'Handmade', 'Personalize', 'Season', 'Pocket Type', 'Garment Care'];
+  const r = applyRules(f(...no, ...yes), 'ebay');
+  assert.deepEqual(r.skipped.map((x) => x.name), no);
+  assert.deepEqual(r.ask.map((x) => x.name), yes);
+  assert.equal(r.ask.find((x) => x.name === 'Personalize').value, 'No');
+});
+
+test('ответ ИИ: несколько значений', () => {
+  const r = checkAnswer({ fields: [{ name: 'Features', value: 'pockets | Wings | Stretch', source: 'photo', reason: '' }] },
+    [{ name: 'Features', multi: true, options: ['Pockets', 'Stretch'] }]);
+  assert.equal(r[0].value, 'Pockets | Stretch');
 });
