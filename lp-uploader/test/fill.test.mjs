@@ -117,6 +117,6 @@ test('Grailed: замеры с подписями; в категории без 
   assert.equal(r.category, 'Womenswear / Bags / Totes');
   assert.deepEqual(r.fields.filter((x) => x.kind === 'замер').map((x) => x.name), ['Waist', 'Front Rise']);
   const f = await fillForm(tab, 'grailed', { ask: answer({ Style: 'Basics' }) });
-  assert.deepEqual(byField(f), { Style: 'empty:' }); // список макета не раскрывается
+  assert.deepEqual(byField(f), { Style: 'empty:', 'Замер: Waist': 'empty:', 'Замер: Front Rise': 'empty:' }); // список макета не раскрывается
   assert.equal(await tab.title(), 'Select a Style');
 });

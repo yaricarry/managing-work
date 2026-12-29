@@ -63,7 +63,7 @@ async function fill(tab, name) {
   console.table(rows.map((r) => ({
     поле: r.field, итог: statusText[r.status], значение: r.value, 'нужно для публикации': r.required ? 'да' : '', почему: r.why })));
   const n = (s) => rows.filter((r) => r.status === s).length;
-  return `ИИ заполнил полей: ${n('filled')}${n('check') ? `, проверить: ${n('check')}` : ''}${error ? `, остановился: ${error}` : ''}`;
+  return `заполнено полей: ${n('filled')}${n('check') ? `, проверить: ${n('check')}` : ''}${error ? `, остановился: ${error}` : ''}`;
 }
 
 async function main() {
@@ -96,12 +96,12 @@ async function main() {
       await tab.bringToFront();
       await expandFields(tab, name);
       const form = await listFields(tab, name);
-      const fields = form.fields.map((f) => ({ ...f, rule: f.kind === 'замер' ? 'замер уже есть в описании' : applyRules([f]).skipped[0]?.why ?? '' }));
+      const fields = form.fields.map((f) => ({ ...f, rule: f.kind === 'замер' ? '' : applyRules([f]).skipped[0]?.why ?? '' }));
       result.push({ platform: name, category: form.category, lists: form.lists, fields });
       console.log(`\n${platforms[name].label}, категория: ${form.category || 'не выбрана'}, полей: ${fields.length}, из них замеров: ${fields.filter((f) => f.kind === 'замер').length}`);
       console.table(fields.map((f) => ({
         поле: f.name, обязательное: f.required ? 'да' : '', сейчас: f.filled ? 'заполнено' : 'пусто',
-        'если пусто': f.rule ? `не трогать: ${f.rule}` : f.kind === 'список' ? 'заполняет ИИ' : 'вручную' })));
+        'если пусто': f.rule ? `не трогать: ${f.rule}` : { список: 'заполняет ИИ', замер: 'число из описания' }[f.kind] ?? 'вручную' })));
     }
     saveData('fields', result);
   } else if (cmd === 'status') {

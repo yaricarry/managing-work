@@ -1,5 +1,6 @@
 import { suggest } from './ai.mjs';
 import { expandFields, readForm } from './fields.mjs';
+import { fillMeasurements } from './measurements.mjs';
 import { applyRules } from './rules.mjs';
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -145,6 +146,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
   const rows = new Map();
   const done = (f, status, value, why) => rows.set(f.name, { field: f.name, required: f.required, status, value, why });
   await tab.bringToFront();
+  let error = '';
   try {
     // Подкатегория, дизайнер и размер открываются только после категории, отсюда несколько проходов
     for (let pass = 0; pass < 3; pass++) {
@@ -193,7 +195,17 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
       }
     }
   } catch (e) {
-    return { rows: [...rows.values()], error: e.message.split('\n')[0] };
+    error = e.message.split('\n')[0];
+    if (e.stop) return { rows: [...rows.values()], error };
   }
-  return { rows: [...rows.values()], error: '' };
+  // Замеры ставит код, поэтому они заполняются, даже если ИИ недоступен
+  if (name === 'grailed') {
+    try {
+      const { description } = await readForm(tab, name);
+      for (const r of await fillMeasurements(tab, description)) rows.set(r.field, r);
+    } catch (e) {
+      error ||= `замеры: ${e.message.split('\n')[0]}`;
+    }
+  }
+  return { rows: [...rows.values()], error };
 }
