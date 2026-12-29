@@ -1,5 +1,45 @@
 import { platforms } from './config.mjs';
 
+// Часть характеристик eBay спрятана под Show more. Берём только ту кнопку, что стоит
+// между последней характеристикой и следующим разделом формы.
+export async function expandFields(tab, name) {
+  if (name !== 'ebay') return;
+  const attrs = tab.locator('[name^="attributes."]').filter({ visible: true });
+  for (let i = 0; i < 5; i++) {
+    const before = await attrs.count();
+    const more = await tab.evaluateHandle(() => {
+      const vis = (e) => e.getClientRects().length;
+      const last = [...document.querySelectorAll('[name^="attributes."]')].filter(vis).at(-1);
+      const after = (a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+      const next = last && [...document.querySelectorAll('h2')].find((h) => vis(h) && after(last, h));
+      return (last && [...document.querySelectorAll('button')].find((b) =>
+        vis(b) && /^show more$/i.test(b.innerText.trim()) && after(last, b) && (!next || after(b, next)))) || null;
+    });
+    const button = more.asElement();
+    if (!button) return;
+    await button.click({ timeout: 5000 });
+    for (let t = 0; t < 20 && (await attrs.count()) <= before; t++) await tab.waitForTimeout(150);
+    if ((await attrs.count()) <= before) return;
+  }
+}
+
+// Все характеристики eBay, заполненные и пустые. Сами значения не возвращает.
+export const listFields = (tab) => tab.evaluate(() => {
+  const optional = [...document.querySelectorAll('h3')].find((h) => /additional/i.test(h.innerText));
+  const seen = new Map();
+  for (const e of document.querySelectorAll('[name^="attributes."]')) {
+    const name = e.name?.slice('attributes.'.length);
+    if (!name || seen.has(name) || !e.getClientRects().length) continue;
+    seen.set(name, {
+      name,
+      required: Boolean(optional && e.compareDocumentPosition(optional) & Node.DOCUMENT_POSITION_FOLLOWING),
+      filled: Boolean((e.tagName === 'BUTTON' ? e.innerText : e.value).trim()),
+      kind: e.tagName === 'BUTTON' ? 'список' : 'ввод вручную',
+    });
+  }
+  return { category: document.querySelector('[name="categoryId"]')?.innerText.trim() ?? '', fields: [...seen.values()] };
+});
+
 // Пустые поля формы, которая сейчас открыта на вкладке. Ничего не нажимает.
 export async function readForm(tab, name) {
   const p = platforms[name];

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
+import { expandFields, listFields } from '../src/fields.mjs';
 import { fillForm } from '../src/fill.mjs';
 
 // Макеты повторяют разметку списков из снимка `npm run menus` от 29.12.2026.
@@ -87,4 +88,21 @@ test('Grailed: неизвестного дизайнера не оставляе
   assert.equal(await tab.locator('#designer-autocomplete').inputValue(), '');
   const e = await fillForm(tab, 'grailed', { ask: async () => { throw new Error('лимит'); } });
   assert.equal(e.error, 'лимит');
+});
+
+test('eBay: раскрывает Show more только у характеристик', async () => {
+  const tab = await browser.newPage();
+  const f = (n, v = '') => `<button name="attributes.${n}" style="display:block;width:99px;height:20px">${v}</button>`;
+  await tab.setContent(`<button onclick="document.title='WRONG'">Show more</button><button name="categoryId">Jeans</button>${f('Brand', 'X')}
+    <h3>Additional (optional)</h3>${f('Fit')}<div id="hid" hidden>${f('Fabric Type')}${f('Closure')}<input name="attributes.Note"></div>
+    <button id="b" onclick="hid.hidden=!hid.hidden;b.textContent=hid.hidden?'Show more':'Show less'">Show more</button>
+    <h2>CONDITION</h2><button onclick="document.title='WRONG'">Show more</button>`);
+  await expandFields(tab, 'ebay');
+  await expandFields(tab, 'ebay'); // повтор не сворачивает обратно
+  const r = await listFields(tab);
+  assert.equal(r.category, 'Jeans');
+  assert.deepEqual(r.fields.map((x) => [x.name, x.required, x.filled, x.kind]), [
+    ['Brand', true, true, 'список'], ['Fit', false, false, 'список'], ['Fabric Type', false, false, 'список'],
+    ['Closure', false, false, 'список'], ['Note', false, false, 'ввод вручную']]);
+  assert.equal(await tab.title(), '');
 });

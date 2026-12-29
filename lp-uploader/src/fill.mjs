@@ -1,5 +1,5 @@
 import { suggest } from './ai.mjs';
-import { readForm } from './fields.mjs';
+import { expandFields, readForm } from './fields.mjs';
 import { applyRules } from './rules.mjs';
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -139,6 +139,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
   try {
     // Подкатегория, дизайнер и размер открываются только после категории, отсюда несколько проходов
     for (let pass = 0; pass < 3; pass++) {
+      await expandFields(tab, name);
       const form = await readForm(tab, name);
       const { ask: allowed, skipped } = applyRules(form.fields);
       for (const f of skipped) done(f, 'rule', '', f.why);

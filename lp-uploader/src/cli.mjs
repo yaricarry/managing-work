@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { parseArgs } from './args.mjs';
 import { platforms, settings } from './config.mjs';
+import { expandFields, listFields } from './fields.mjs';
 import { fillForm } from './fill.mjs';
 import { readMenus } from './menus.mjs';
+import { applyRules } from './rules.mjs';
 import { Journal } from './journal.mjs';
 import { inspect, Uploader } from './uploader.mjs';
 
@@ -87,6 +89,22 @@ async function main() {
       result.push(r);
     }
     saveData('menus', result);
+  } else if (cmd === 'fields') {
+    // Все характеристики открытых форм eBay и что с ними делает скрипт. ИИ не вызывается.
+    const result = [];
+    for (const { name, tab } of (await openForms()).filter((f) => f.name === 'ebay')) {
+      await tab.bringToFront();
+      await expandFields(tab, name);
+      const form = await listFields(tab);
+      const fields = form.fields.map((f) => ({ ...f, rule: applyRules([f]).skipped[0]?.why ?? '' }));
+      result.push({ category: form.category, fields });
+      console.log(`\neBay, категория: ${form.category || '?'}, полей: ${fields.length}`);
+      console.table(fields.map((f) => ({
+        поле: f.name, обязательное: f.required ? 'да' : '', сейчас: f.filled ? 'заполнено' : 'пусто',
+        'если пусто': f.rule ? `не трогать: ${f.rule}` : f.kind === 'список' ? 'заполняет ИИ' : 'вручную' })));
+    }
+    if (!result.length) throw new Error('Нет открытых форм eBay. Откройте черновик в рабочем Chrome.');
+    saveData('fields', result);
   } else if (cmd === 'status') {
     const rows = Object.entries(new Journal(journalFile).data).flatMap(([sku, ps]) =>
       Object.entries(ps).map(([platform, v]) => ({ sku, platform, ...v })));
@@ -102,7 +120,7 @@ async function main() {
   } else if (cmd === 'fill') {
     // Открытые формы: заполнить пустое и ничего не сохранять
     for (const { name, tab } of await openForms()) console.log(`${platforms[name].label}: ${await fill(tab, name)}. Черновик не сохранён.`);
-  } else throw new Error('Команды: chrome, inspect, menus, fill, check, upload, status');
+  } else throw new Error('Команды: chrome, inspect, menus, fields, fill, check, upload, status');
 }
 
 // process.exit отключает нас от Chrome, не закрывая его.
