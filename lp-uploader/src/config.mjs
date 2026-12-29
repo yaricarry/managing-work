@@ -10,6 +10,11 @@ export const settings = {
   stableMs: 6_000, // форма не должна меняться столько времени
   saveTimeout: 45_000,
   minPhotos: 1,
+  // Привязка номеров объявлений (link)
+  searchPause: 2_500, // даём сайту начать поиск
+  quiet: 1_000, // список или страница не меняется столько времени
+  formQuiet: 3_000, // то же для карточки LP перед правкой
+  newest: 30, // сколько самых новых объявлений Grailed читать
 };
 
 export const lp = {
@@ -22,6 +27,10 @@ export const lp = {
   crosslist: /^\s*crosslist\s*$/i, // такая кнопка есть и в карточке, и в окне выбора
   market: 'button.market', // иконки площадок: имя видно только в файле картинки
   marketChecked: 'checked',
+  editUrl: (id) => `https://my.listperfectly.com/listings/edit/${id}`,
+  editSku: 'input[placeholder="SKU"]',
+  editSave: /^\s*save & close\s*$/i,
+  idsSection: /^\s*Inventory and Sales\s*$/i,
   oneItem: /^\s*1 item selected\s*$/i,
 };
 
@@ -35,6 +44,9 @@ export const platforms = {
     photos: '[id^="uploader-thumbnails-ux__image"][aria-label^="Edit or view photo"]',
     save: /^\s*save for later\s*$/i,
     savedUrl: /^\/sh\/lst\/drafts\/?$/,
+    activeUrl: 'https://www.ebay.com/sh/lst/active',
+    activeSearch: 'input[name="keyword"]',
+    lpLabel: 'eBay Item #', // подпись поля в LP, раздел Platform IDs
   },
   grailed: {
     label: 'Grailed',
@@ -47,6 +59,9 @@ export const platforms = {
     photos: 'button[title="Remove Photo"]',
     save: /^\s*save (edits|draft|as draft)\s*$/i,
     savedUrl: /^\/sell\/drafts\/?$/,
+    activeUrl: 'https://www.grailed.com/sell/for-sale',
+    activeSearch: 'input[type="search"]',
+    lpLabel: 'Grailed Item #',
     empty: { pattern: /^\s*department \/ category\s*$/i, note: 'категория не заполнена' },
   },
 };

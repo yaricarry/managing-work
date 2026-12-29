@@ -12,6 +12,7 @@
     "menus": "node src/cli.mjs menus",
     "check": "node src/cli.mjs check",
     "upload": "node src/cli.mjs upload",
+    "link": "node src/cli.mjs link",
     "fields": "node src/cli.mjs fields",
     "fill": "node src/cli.mjs fill",
     "status": "node src/cli.mjs status",

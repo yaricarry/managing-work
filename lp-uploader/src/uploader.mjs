@@ -1,7 +1,7 @@
 import { forbidden, loginUrl, lp, platforms, settings as defaults } from './config.mjs';
 import { skuPattern } from './args.mjs';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function onHost(url, hosts) {
   try {
@@ -12,7 +12,7 @@ function onHost(url, hosts) {
   }
 }
 
-function assertLoggedIn(page, name) {
+export function assertLoggedIn(page, name) {
   const u = new URL(page.url());
   if (loginUrl.test(u.hostname + u.pathname))
     throw new Error(`${name}: нужен вход или проверка «я не робот». Пройдите её в открытой вкладке сами.`);
@@ -20,7 +20,7 @@ function assertLoggedIn(page, name) {
 
 // Текст страницы вместе со значениями полей и вложенными фреймами
 // (описание eBay лежит во фрейме).
-async function fullText(page) {
+export async function fullText(page) {
   const parts = await Promise.all(
     page.frames().map((f) =>
       f
@@ -36,7 +36,7 @@ async function fullText(page) {
   return parts.join('\n');
 }
 
-async function findOne(scope, pattern, timeout) {
+export async function findOne(scope, pattern, timeout) {
   const all = ['button', 'link', 'menuitem', 'checkbox', 'tab']
     .map((role) => scope.getByRole(role, { name: pattern }))
     .reduce((a, b) => a.or(b))
@@ -62,7 +62,7 @@ async function findOne(scope, pattern, timeout) {
   return null;
 }
 
-async function safeClick(found, what) {
+export async function safeClick(found, what) {
   const n = await found.count();
   if (n !== 1) throw new Error(`«${what}»: найдено элементов: ${n}, нужен ровно один. Ничего не нажато.`);
   const label = await found.evaluate((e) =>
@@ -104,6 +104,7 @@ export class Uploader {
       id = await this.idFromCatalog(page, re, sku);
     }
     if (!(await open(id))) throw new Error(`В карточке LP ${id} нет SKU ${sku}. Ничего не нажато.`);
+    return id;
   }
 
   // Берём только ту строку каталога, где SKU совпал целиком.

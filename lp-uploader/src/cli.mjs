@@ -8,6 +8,7 @@ import { parseArgs } from './args.mjs';
 import { platforms, settings } from './config.mjs';
 import { expandFields, listFields } from './fields.mjs';
 import { fillForm } from './fill.mjs';
+import { Linker } from './link.mjs';
 import { readMenus } from './menus.mjs';
 import { applyRules } from './rules.mjs';
 import { Journal } from './journal.mjs';
@@ -56,6 +57,7 @@ function saveData(prefix, data) {
   console.log(`Готово: ${file}`);
 }
 
+const linkText = { linked: 'привязано', already: 'уже было', not_found: 'не найдено', conflict: 'ДРУГОЙ НОМЕР', unclear: 'ПРОВЕРЬТЕ', failed: 'ошибка' };
 const statusText = { filled: 'заполнено', empty: 'пусто', rule: 'пусто по правилу', check: 'ПРОВЕРЬТЕ' };
 
 async function fill(tab, name) {
@@ -119,15 +121,25 @@ async function main() {
     console.log('\nИтог:');
     console.table(report);
     if (report.some((r) => r.status === 'failed' || r.status === 'unclear')) process.exitCode = 1;
+  } else if (cmd === 'link') {
+    // После публикации: номера объявлений eBay и Grailed вписать в карточки LP
+    const { items, only } = parseArgs(rest);
+    if (!items.length) throw new Error('Укажите SKU: npm run link -- SKU1 SKU2');
+    const linker = new Linker(await connect(), new Journal(journalFile));
+    const report = await linker.run(items, { only });
+    console.log('\nИтог:');
+    console.table(report.map((r) => ({ SKU: r.sku, площадка: platforms[r.platform].label, итог: linkText[r.status], подробно: r.note })));
+    if (linker.debug) saveData('debug', linker.debug);
+    if (report.some((r) => !['linked', 'already'].includes(r.status))) process.exitCode = 1;
   } else if (cmd === 'fill') {
     // Открытые формы: заполнить пустое и ничего не сохранять
     for (const { name, tab } of await openForms()) console.log(`${platforms[name].label}: ${await fill(tab, name)}. Черновик не сохранён.`);
-  } else throw new Error('Команды: chrome, inspect, menus, fields, fill, check, upload, status');
+  } else throw new Error('Команды: chrome, inspect, menus, fields, fill, check, upload, link, status');
 }
 
 // process.exit отключает нас от Chrome, не закрывая его.
 main().then(
-  () => process.exit(),
+  () => process.exit(process.exitCode),
   (e) => {
     console.error(`Ошибка: ${e.message}`);
     process.exit(1);
