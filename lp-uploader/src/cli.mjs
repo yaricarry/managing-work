@@ -8,6 +8,7 @@ import { parseArgs } from './args.mjs';
 import { suggest } from './ai.mjs';
 import { platforms, settings } from './config.mjs';
 import { readForm } from './fields.mjs';
+import { readMenus } from './menus.mjs';
 import { applyRules } from './rules.mjs';
 import { Journal } from './journal.mjs';
 import { inspect, Uploader } from './uploader.mjs';
@@ -35,6 +36,26 @@ async function connect() {
   return browser.contexts()[0];
 }
 
+// Открытые в рабочем Chrome формы черновиков eBay и Grailed
+async function openForms() {
+  const pages = (await connect()).pages();
+  const forms = Object.entries(platforms).flatMap(([name, p]) =>
+    pages.filter((tab) => {
+      if (!URL.canParse(tab.url())) return false;
+      const u = new URL(tab.url());
+      return p.hosts.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`)) && p.formUrl.test(u.pathname);
+    }).map((tab) => ({ name, p, tab })));
+  if (!forms.length) throw new Error('Нет открытых форм eBay или Grailed. Откройте черновик в рабочем Chrome.');
+  return forms;
+}
+
+function saveData(prefix, data) {
+  mkdirSync(dataDir, { recursive: true });
+  const file = join(dataDir, `${prefix}-${Date.now()}.json`);
+  writeFileSync(file, JSON.stringify(data, null, 1));
+  console.log(`Готово: ${file}`);
+}
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === 'chrome') {
@@ -48,10 +69,16 @@ async function main() {
   } else if (cmd === 'inspect') {
     const result = await inspect(await connect());
     if (!result.length) throw new Error('Нет открытых вкладок LP, eBay или Grailed.');
-    mkdirSync(dataDir, { recursive: true });
-    const file = join(dataDir, `inspect-${Date.now()}.json`);
-    writeFileSync(file, JSON.stringify(result, null, 1));
-    console.log(`Готово: ${file}`);
+    saveData('inspect', result);
+  } else if (cmd === 'menus') {
+    const result = [];
+    for (const { name, p, tab } of await openForms()) {
+      console.log(`${p.label}: раскрываю списки, не трогайте Chrome…`);
+      const r = await readMenus(tab, name, { log: console.log });
+      if (!r.unchanged) console.log(`  Внимание: подписи полей ${p.label} изменились. Не сохраняйте черновик, пока не проверите.`);
+      result.push(r);
+    }
+    saveData('menus', result);
   } else if (cmd === 'status') {
     const rows = Object.entries(new Journal(journalFile).data).flatMap(([sku, ps]) =>
       Object.entries(ps).map(([platform, v]) => ({ sku, platform, ...v })));
@@ -66,26 +93,18 @@ async function main() {
     if (report.some((r) => r.status === 'failed' || r.status === 'unclear')) process.exitCode = 1;
   } else if (cmd === 'suggest') {
     // Предложения ИИ по открытым формам. На сайтах ничего не меняет.
-    const pages = (await connect()).pages();
-    let forms = 0;
-    for (const [name, p] of Object.entries(platforms))
-      for (const tab of pages) {
-        if (!URL.canParse(tab.url())) continue;
-        const u = new URL(tab.url());
-        if (!p.hosts.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`)) || !p.formUrl.test(u.pathname)) continue;
-        forms++;
-        const form = await readForm(tab, name);
-        const { ask, skipped } = applyRules(form.fields);
-        console.log(`\n${p.label}: «${form.title}», фото: ${form.photoUrls.length}. ИИ смотрит вещь, это может занять пару минут…`);
-        const answers = await suggest({ ...form, platform: p.label, fields: ask });
-        const need = (f) => (f.required ? 'да' : '');
-        console.table([
-          ...answers.map((f) => ({ поле: f.name, 'нужно для публикации': need(f), значение: f.value || '—', почему: f.reason })),
-          ...skipped.map((f) => ({ поле: f.name, 'нужно для публикации': need(f), значение: '(по правилу)', почему: f.why })),
-        ]);
-      }
-    if (!forms) throw new Error('Нет открытых форм eBay или Grailed. Откройте черновик в рабочем Chrome.');
-  } else throw new Error('Команды: chrome, inspect, suggest, check, upload, status');
+    for (const { name, p, tab } of await openForms()) {
+      const form = await readForm(tab, name);
+      const { ask, skipped } = applyRules(form.fields);
+      console.log(`\n${p.label}: «${form.title}», фото: ${form.photoUrls.length}. ИИ смотрит вещь, это может занять пару минут…`);
+      const answers = await suggest({ ...form, platform: p.label, fields: ask });
+      const need = (f) => (f.required ? 'да' : '');
+      console.table([
+        ...answers.map((f) => ({ поле: f.name, 'нужно для публикации': need(f), значение: f.value || '—', почему: f.reason })),
+        ...skipped.map((f) => ({ поле: f.name, 'нужно для публикации': need(f), значение: '(по правилу)', почему: f.why })),
+      ]);
+    }
+  } else throw new Error('Команды: chrome, inspect, menus, suggest, check, upload, status');
 }
 
 // process.exit отключает нас от Chrome, не закрывая его.

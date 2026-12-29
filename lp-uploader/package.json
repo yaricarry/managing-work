@@ -9,6 +9,7 @@
   "scripts": {
     "chrome": "node src/cli.mjs chrome",
     "inspect": "node src/cli.mjs inspect",
+    "menus": "node src/cli.mjs menus",
     "check": "node src/cli.mjs check",
     "upload": "node src/cli.mjs upload",
     "suggest": "node src/cli.mjs suggest",
