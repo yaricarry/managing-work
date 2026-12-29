@@ -43,7 +43,20 @@ async function findOne(scope, pattern, timeout) {
     .filter({ visible: true });
   const end = Date.now() + timeout;
   do {
-    if (await all.count()) return all;
+    const n = await all.count();
+    // Окно выбора LP лежит поверх карточки с такой же кнопкой Crosslist:
+    // из одинаковых берём ту, которую не закрывает другой слой.
+    if (n > 1) {
+      const top = await all.evaluateAll((els) =>
+        els.flatMap((e, i) => {
+          const r = e.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return hit && e.contains(hit) ? [i] : [];
+        }),
+      );
+      if (top.length === 1) return all.nth(top[0]);
+    }
+    if (n) return all;
     await sleep(200);
   } while (Date.now() < end);
   return null;
@@ -130,7 +143,8 @@ export class Uploader {
     for (const [name, p] of Object.entries(platforms)) {
       const wanted = names.includes(name);
       const opt = await findOne(scope, p.option, wanted ? this.s.optionalTimeout : 0);
-      if (!opt) continue; // LP может открывать вкладки сразу, без выбора
+      if (!opt && wanted) throw new Error(`Не нашёл ${p.label} в окне выбора площадок LP.`);
+      if (!opt) continue;
       const isBox = await opt.first().evaluate((e) => e.type === 'checkbox' || e.getAttribute('role') === 'checkbox');
       if (isBox) {
         checkboxes = true;
@@ -268,16 +282,40 @@ export async function inspect(context) {
     for (const frame of page.frames()) {
       const elements = await frame
         .evaluate(() =>
-          [...document.querySelectorAll('button, a, input, textarea, select, iframe, dialog, [role], [contenteditable=true]')]
-            .filter((e) => e.getClientRects().length)
+          [
+            ...document.querySelectorAll(
+              'button, a, input, textarea, select, iframe, dialog, h1, h2, h3, [role], [contenteditable=true]',
+            ),
+          ]
+            .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
             .slice(0, 1500)
             .map((e) => {
-              const o = { tag: e.tagName.toLowerCase() };
-              for (const a of ['role', 'type', 'id', 'name', 'placeholder', 'aria-label', 'data-testid'])
-                if (e.getAttribute(a)) o[a] = e.getAttribute(a).slice(0, 120);
-              if (/^(BUTTON|A)$/.test(e.tagName) || /button|checkbox|menuitem|tab$/.test(o.role ?? ''))
+              const file = (src) => (src.startsWith('data:') ? 'data:' : src.split('?')[0].slice(-100));
+              const r = e.getBoundingClientRect();
+              const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+              const o = { tag: e.tagName.toLowerCase(), at: [r.x, r.y, r.width, r.height].map(Math.round) };
+              if (hit && e.contains(hit)) o.top = true;
+              for (const a of ['role', 'type', 'id', 'name', 'placeholder', 'title', 'class', 'data-testid',
+                'aria-label', 'aria-pressed', 'aria-checked', 'aria-selected', 'aria-disabled'])
+                if (e.getAttribute(a)) o[a] = e.getAttribute(a).slice(0, 160);
+              if (e.disabled) o.disabled = true;
+              if (/^(checkbox|radio)$/.test(e.type)) o.checked = e.checked;
+              // Только факт заполнения, без самого значения
+              else if (/^(INPUT|TEXTAREA)$/.test(e.tagName)) o.filled = Boolean(e.value);
+              if (e.labels?.length) o.label = e.labels[0].innerText.trim().slice(0, 80);
+              if (/^(BUTTON|A|H1|H2|H3)$/.test(e.tagName) || /button|checkbox|menuitem|tab$|status|alert/.test(o.role ?? ''))
                 o.text = e.innerText.trim().slice(0, 80);
               if (e.tagName === 'A') o.path = e.pathname;
+              // Иконка без подписи: чем её можно опознать и выбрана ли она
+              if (!o.text && /^(BUTTON|A)$/.test(e.tagName)) {
+                const css = getComputedStyle(e);
+                o.look = [css.opacity, css.filter, css.backgroundColor, css.borderColor, css.boxShadow].join(' | ').slice(0, 200);
+                if (css.backgroundImage !== 'none') o.bg = file(css.backgroundImage);
+                o.inner = [...e.querySelectorAll('*')].slice(0, 6).map((c) =>
+                  [c.tagName.toLowerCase(), c.getAttribute('class'), c.getAttribute('alt'), c.getAttribute('title'),
+                    c.getAttribute('src') && file(c.getAttribute('src')), c.getAttribute('href')]
+                    .filter(Boolean).join(' ').slice(0, 200));
+              }
               return o;
             }),
         )

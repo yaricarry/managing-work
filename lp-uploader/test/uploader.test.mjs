@@ -14,14 +14,14 @@ import { inspect, Uploader } from '../src/uploader.mjs';
 let browser, context, journal, hits, mode;
 const settings = { stepTimeout: 1500, optionalTimeout: 700, tabTimeout: 2500, fillTimeout: 3000, stableMs: 600, saveTimeout: 1500 };
 
-const catalog = `<input type="search"><table>
+const catalog = `<input placeholder="     Search everything"><table>
   <tr><td><a href="/listings/edit/1">x</a></td><td>A-12</td></tr>
   <tr><td><a href="/listings/edit/2">x</a></td><td>A-123</td></tr>
   <tr><td><a href="/listings/edit/3">x</a></td><td>DUP</td></tr>
   <tr><td><a href="/listings/edit/4">x</a></td><td>DUP</td></tr></table>`;
-const listing = (sku) => `<p>SKU: ${sku}</p><button onclick="d.show()">Crosslist</button>
-  <dialog id="d"><label><input type="checkbox" id="e">eBay</label><label><input type="checkbox" id="g" checked>Grailed</label>
-  <button onclick="if(e.checked)window.open('https://www.ebay.com/lstng?s=${sku}');if(g.checked)window.open('https://www.grailed.com/sell?s=${sku}')">Crosslist</button></dialog>`;
+const listing = (sku) => `<p>SKU: ${sku}</p><button onclick="d.hidden=false">Crosslist</button>
+  <div id="d" hidden style="position:fixed;inset:0;background:#000"><label><input type="checkbox" id="e">eBay</label><label><input type="checkbox" id="g" checked>Grailed</label>
+  <button onclick="if(e.checked)window.open('https://www.ebay.com/lstng?s=${sku}');if(g.checked)window.open('https://www.grailed.com/sell?s=${sku}')">Crosslist</button><button onclick="fetch('/PUBLISHED')">End Listing</button></div>`;
 const form = (host, sku) => {
   const img = host === 'ebay' ? 'https://i.ebayimg.com/a.jpg' : 'https://media-assets.grailed.com/a.jpg';
   const save = host === 'ebay' ? 'Save for later' : 'Save as draft';
@@ -119,7 +119,9 @@ test('inspect не выдаёт введённые значения', async () =
   const p = await context.newPage();
   await p.goto('https://www.grailed.com/sell?s=SECRET');
   await p.waitForTimeout(500);
+  await p.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button><img alt="g-icon" src="/icons/grailed.svg?x=1"></button>'));
   const s = JSON.stringify(await inspect(context));
+  assert.match(s, /g-icon \/icons\/grailed\.svg/);
   assert.match(s, /Save as draft/);
   assert.doesNotMatch(s, /Nice jacket|SECRET/);
 });
