@@ -301,7 +301,7 @@ export async function inspect(context) {
         .evaluate(() =>
           [
             ...document.querySelectorAll(
-              'button, a, input, textarea, select, iframe, dialog, h1, h2, h3, [role], [contenteditable=true]',
+              'button, a, input, textarea, select, iframe, dialog, h1, h2, h3, li, [role], [contenteditable=true], [class*=autocomplete i] *, [class*=suggestion i], [class*=option i]',
             ),
           ]
             .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
@@ -320,7 +320,8 @@ export async function inspect(context) {
               // Только факт заполнения, без самого значения
               else if (/^(INPUT|TEXTAREA)$/.test(e.tagName)) o.filled = Boolean(e.value);
               if (e.labels?.length) o.label = e.labels[0].innerText.trim().slice(0, 80);
-              if (/^(BUTTON|A|H1|H2|H3)$/.test(e.tagName) || /button|checkbox|menuitem|option|treeitem|radio|tab$|status|alert/.test(o.role ?? ''))
+              if (/^(BUTTON|A|H1|H2|H3|LI)$/.test(e.tagName) || /button|checkbox|menuitem|option|treeitem|radio|tab$|status|alert/.test(o.role ?? '') ||
+                /autocomplete|suggestion|option/i.test(`${o.class ?? ''} ${e.parentElement?.className ?? ''}`))
                 o.text = e.innerText.trim().slice(0, 80);
               if (/address/i.test(o.class ?? '')) delete o.text; // адрес продавца не собираем
               if (e.tagName === 'A') o.path = e.pathname;

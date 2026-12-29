@@ -147,8 +147,10 @@ test('inspect не выдаёт введённые значения', async () =
   const p = await context.newPage();
   await p.goto('https://www.grailed.com/drafts/7/edit?s=SECRET');
   await p.waitForTimeout(500);
-  await p.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button><img alt="g-icon" src="/icons/grailed.svg?x=1"></button>'));
+  await p.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button><img alt="g-icon" src="/icons/grailed.svg?x=1"></button><div class="DesignerAutocomplete"><div><span>Denham</span></div></div><div role="menuitem">Menswear</div>'));
   const s = JSON.stringify(await inspect(context));
+  assert.match(s, /"text":"Denham"/);
+  assert.match(s, /"text":"Menswear"/);
   assert.match(s, /g-icon \/icons\/grailed\.svg/);
   assert.match(s, /SAVE EDITS/);
   assert.doesNotMatch(s, /Nice jacket|SECRET|HOME ADDRESS/);
