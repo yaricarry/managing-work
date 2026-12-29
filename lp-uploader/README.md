@@ -41,12 +41,10 @@ npm run inspect
 
 ## Обновление
 
-```bash
-curl -fsSL --remote-name-all --output-dir src "https://raw.githubusercontent.com/yaricarry/managing-work/refs/heads/claude/youthful-johnson-tdgkme/lp-uploader/src/{args,cli,config,journal,uploader,rules,ai,fields,menus,fill}.mjs"
-```
+В папке `lp-uploader`. Журнал и снимки в `data/` остаются на месте.
 
 ```bash
-curl -fsSLO "https://raw.githubusercontent.com/yaricarry/managing-work/refs/heads/claude/youthful-johnson-tdgkme/lp-uploader/package.json"
+curl -fsSL https://codeload.github.com/yaricarry/managing-work/tar.gz/refs/heads/claude/youthful-johnson-tdgkme | tar -xz --strip-components 1 -C ..
 ```
 
 ## Работа
