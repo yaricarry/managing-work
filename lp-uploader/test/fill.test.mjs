@@ -99,10 +99,24 @@ test('eBay: раскрывает Show more только у характерис�
     <h2>CONDITION</h2><button onclick="document.title='WRONG'">Show more</button>`);
   await expandFields(tab, 'ebay');
   await expandFields(tab, 'ebay'); // повтор не сворачивает обратно
-  const r = await listFields(tab);
+  const r = await listFields(tab, 'ebay');
   assert.equal(r.category, 'Jeans');
   assert.deepEqual(r.fields.map((x) => [x.name, x.required, x.filled, x.kind]), [
     ['Brand', true, true, 'список'], ['Fit', false, false, 'список'], ['Fabric Type', false, false, 'список'],
     ['Closure', false, false, 'список'], ['Note', false, false, 'ввод вручную']]);
   assert.equal(await tab.title(), '');
+});
+
+test('Grailed: замеры с подписями; в категории без размера цвет не задет', async () => {
+  const tab = await browser.newPage();
+  const m = (n) => `<div><div><span>${n}</span></div><div><input class="MeasurementInput-module__input___D" value=""><span>CM</span></div></div>`;
+  const t = (x) => `<button class="DropdownMenu-module__trigger___J" onclick="document.title+='${x}'">${x}</button>`;
+  await tab.setContent(`<input name="title" value="Bag"><textarea name="description"></textarea>${t('Womenswear / Bags')}${t('Totes')}
+    <input id="designer-autocomplete" value="Prada">${t('Blue')}${t('Used')}${t('Select a Style')}<div>${m('Waist')}${m('Front Rise')}</div>`);
+  const r = await listFields(tab, 'grailed');
+  assert.equal(r.category, 'Womenswear / Bags / Totes');
+  assert.deepEqual(r.fields.filter((x) => x.kind === 'замер').map((x) => x.name), ['Waist', 'Front Rise']);
+  const f = await fillForm(tab, 'grailed', { ask: answer({ Style: 'Basics' }) });
+  assert.deepEqual(byField(f), { Style: 'empty:' }); // список макета не раскрывается
+  assert.equal(await tab.title(), 'Select a Style');
 });

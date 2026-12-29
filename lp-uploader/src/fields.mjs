@@ -23,8 +23,34 @@ export async function expandFields(tab, name) {
   }
 }
 
-// Все характеристики eBay, заполненные и пустые. Сами значения не возвращает.
-export const listFields = (tab) => tab.evaluate(() => {
+// Все поля формы, заполненные и пустые. Введённые значения не возвращает, кроме категории.
+export const listFields = async (tab, name) => (name === 'ebay' ? listEbay(tab) : listGrailed(tab));
+
+async function listGrailed(tab) {
+  const empty = (await readForm(tab, 'grailed')).fields;
+  const isEmpty = (n) => empty.some((f) => f.name === n);
+  const { lists, measurements } = await tab.evaluate(() => ({
+    lists: [...document.querySelectorAll('button[class*="DropdownMenu-module__trigger"]')].map((b) => b.innerText.trim()),
+    // У замера нет своей подписи: берём текст ближайшего блока, где это поле единственное
+    measurements: [...document.querySelectorAll('input[class*="MeasurementInput"]')].map((e) => {
+      const only = (b) => b.querySelectorAll('input[class*="MeasurementInput"]').length === 1;
+      const label = (b) => (b.innerText ?? '').split('\n').map((t) => t.trim()).filter((t) => t && !/^(in|cm)$/i.test(t)).join(' ');
+      let box = e.parentElement;
+      while (!label(box) && box.parentElement && only(box.parentElement)) box = box.parentElement;
+      const text = label(box);
+      return { name: text.slice(0, 60) || 'без подписи', filled: Boolean(e.value) };
+    }),
+  }));
+  const main = [['Department / Category', true], ['Sub-category', true], ['Designer', true], ['Size', true], ['Style', false], ['Country of origin', false]]
+    .map(([n, required]) => ({ name: n, required, filled: !isEmpty(n), kind: 'список' }));
+  return {
+    category: isEmpty('Department / Category') ? '' : [lists[0], isEmpty('Sub-category') ? '' : lists[1]].filter(Boolean).join(' / '),
+    lists: lists.length,
+    fields: [...main, ...measurements.map((m) => ({ ...m, required: false, kind: 'замер' }))],
+  };
+}
+
+const listEbay = (tab) => tab.evaluate(() => {
   const optional = [...document.querySelectorAll('h3')].find((h) => /additional/i.test(h.innerText));
   const seen = new Map();
   for (const e of document.querySelectorAll('[name^="attributes."]')) {

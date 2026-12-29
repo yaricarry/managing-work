@@ -90,20 +90,19 @@ async function main() {
     }
     saveData('menus', result);
   } else if (cmd === 'fields') {
-    // Все характеристики открытых форм eBay и что с ними делает скрипт. ИИ не вызывается.
+    // Все поля открытых форм и что с ними делает скрипт. ИИ не вызывается.
     const result = [];
-    for (const { name, tab } of (await openForms()).filter((f) => f.name === 'ebay')) {
+    for (const { name, tab } of await openForms()) {
       await tab.bringToFront();
       await expandFields(tab, name);
-      const form = await listFields(tab);
-      const fields = form.fields.map((f) => ({ ...f, rule: applyRules([f]).skipped[0]?.why ?? '' }));
-      result.push({ category: form.category, fields });
-      console.log(`\neBay, категория: ${form.category || '?'}, полей: ${fields.length}`);
+      const form = await listFields(tab, name);
+      const fields = form.fields.map((f) => ({ ...f, rule: f.kind === 'замер' ? 'замер уже есть в описании' : applyRules([f]).skipped[0]?.why ?? '' }));
+      result.push({ platform: name, category: form.category, lists: form.lists, fields });
+      console.log(`\n${platforms[name].label}, категория: ${form.category || 'не выбрана'}, полей: ${fields.length}, из них замеров: ${fields.filter((f) => f.kind === 'замер').length}`);
       console.table(fields.map((f) => ({
         поле: f.name, обязательное: f.required ? 'да' : '', сейчас: f.filled ? 'заполнено' : 'пусто',
         'если пусто': f.rule ? `не трогать: ${f.rule}` : f.kind === 'список' ? 'заполняет ИИ' : 'вручную' })));
     }
-    if (!result.length) throw new Error('Нет открытых форм eBay. Откройте черновик в рабочем Chrome.');
     saveData('fields', result);
   } else if (cmd === 'status') {
     const rows = Object.entries(new Journal(journalFile).data).flatMap(([sku, ps]) =>

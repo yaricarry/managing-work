@@ -67,16 +67,25 @@ const ebay = {
   current: (tab, field) => ebay.button(tab, field).innerText(),
 };
 
-const order = { 'Department / Category': 0, 'Sub-category': 1, Size: 2, Style: -1 };
+// Пустой список узнаём по подписи: набор списков зависит от категории. После выбора
+// подпись меняется, поэтому запоминаем место, где он был пустым.
+const captions = {
+  'Department / Category': /^department \/ category$/i, 'Sub-category': /^sub-category/i, Size: /^select size/i, Style: /^select a style$/i };
+const places = new WeakMap();
 const grailed = {
-  // Подпись кнопки меняется после выбора, поэтому ищем по месту: категория, подкатегория, размер … стиль
-  button: (tab, field) => tab.locator('button[class*="DropdownMenu-module__trigger"]').nth(order[field]),
+  lists: (tab) => tab.locator('button[class*="DropdownMenu-module__trigger"]'),
+  async locate(tab, field) {
+    const index = (await grailed.lists(tab).allInnerTexts()).findIndex((t) => captions[field].test(t.trim()));
+    if (index < 0) throw new Error('пустой список не найден');
+    places.set(tab, { ...places.get(tab), [field]: index });
+    return grailed.lists(tab).nth(index);
+  },
   menu: (tab) => tab.locator('[data-radix-menu-content], [class*="suggestionsContainer"]').filter({ visible: true }),
   items: (tab) => grailed.menu(tab).locator('[role="menuitem"]'),
   designer: (tab) => tab.locator('#designer-autocomplete'),
-  enabled: (tab, field) => (field === 'Designer' ? grailed.designer(tab) : grailed.button(tab, field)).isEnabled(),
+  enabled: async (tab, field) => (field === 'Designer' ? grailed.designer(tab) : await grailed.locate(tab, field)).isEnabled(),
   async open(tab, field) {
-    await grailed.button(tab, field).click({ timeout: 5000 });
+    await (await grailed.locate(tab, field)).click({ timeout: 5000 });
     await grailed.items(tab).first().waitFor({ timeout: 5000 });
   },
   // Категория в два шага: отдел, затем список его категорий с кнопкой «назад»
@@ -120,7 +129,7 @@ const grailed = {
     await close(tab, grailed.menu(tab));
   },
   async current(tab, field) {
-    if (field !== 'Designer') return grailed.button(tab, field).innerText();
+    if (field !== 'Designer') return grailed.lists(tab).nth(places.get(tab)[field]).innerText();
     // Просто набранный текст не считается: дизайнер должен быть выбран из списка
     const chosen = await tab.getByLabel('Clear selected designer').count();
     return chosen ? grailed.designer(tab).inputValue() : '';
