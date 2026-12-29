@@ -42,7 +42,7 @@ export async function readMenus(tab, name, { pause = 900, log = () => {} } = {})
   for (let i = 0; i < before.length; i++) {
     const button = all.nth(i);
     const field = name === 'ebay' ? (await button.getAttribute('name')).slice('attributes.'.length) : before[i];
-    if (name === 'ebay' && applyRules([{ name: field }]).skipped.length) continue;
+    if (name === 'ebay' && applyRules([{ name: field }], name).skipped.length) continue;
     if (!(await button.isVisible()) || !(await button.isEnabled())) continue;
     await mark(tab);
     const entry = { field, elements: [], sub: [] };

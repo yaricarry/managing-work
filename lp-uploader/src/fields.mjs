@@ -32,7 +32,7 @@ async function listGrailed(tab) {
   const isEmpty = (n) => empty.some((f) => f.name === n);
   const lists = (await tab.locator('button[class*="DropdownMenu-module__trigger"]').allInnerTexts()).map((t) => t.trim());
   const measurements = await readMeasurements(tab);
-  const main = [['Department / Category', true], ['Sub-category', true], ['Designer', true], ['Size', true], ['Style', false], ['Country of origin', false]]
+  const main = [['Department / Category', true], ['Sub-category', true], ['Designer', true], ['Size', true], ['Style', true], ['Country of origin', true]]
     .map(([n, required]) => ({ name: n, required, filled: !isEmpty(n), kind: 'список' }));
   return {
     category: isEmpty('Department / Category') ? '' : [lists[0], isEmpty('Sub-category') ? '' : lists[1]].filter(Boolean).join(' / '),
@@ -89,8 +89,8 @@ export async function readForm(tab, name) {
       ['Sub-category', has(/^sub-category/i), true],
       ['Designer', document.querySelector('#designer-autocomplete')?.value === '', true],
       ['Size', has(/^select size/i), true],
-      ['Style', has(/^select a style$/i), false],
-      ['Country of origin', document.querySelector('#country-of-origin')?.value === '', false],
+      ['Style', has(/^select a style$/i), true],
+      ['Country of origin', document.querySelector('#country-of-origin')?.value === '', true],
     ];
   });
   const photoUrls = await tab.locator('.photo img').evaluateAll((els) => els.map((e) => e.src).filter((s) => s.startsWith('https:')));

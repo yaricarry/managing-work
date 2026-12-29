@@ -24,15 +24,31 @@ export const skipRules = [
   },
 ];
 
+// Особые указания: важнее запретов выше. best — выбрать ближайший вариант, а не оставлять пустым.
+export const hints = [
+  {
+    platforms: ['grailed'],
+    fields: /^country of origin$/i,
+    hint: 'Look closely at every label and tag photo for "Made in ..." in any language. Answer with the English country name only if that text is readable there or in the description. Never infer it from the brand, and do not mistake a brand city or address for it.',
+  },
+  {
+    platforms: ['grailed', 'ebay'],
+    fields: /^style$/i,
+    best: true,
+    hint: 'Always answer: judge the cut, details and overall look in the photos and choose the one closest style, even when it is not written anywhere.',
+  },
+];
+
 // Обязательные для публикации поля подчиняются тем же правилам.
-// Пропущенные видны в отчёте с пометкой «нужно для публикации».
-export function applyRules(fields) {
+// Пропущенные видны в отчёте с пометкой «нужно».
+export function applyRules(fields, platform) {
   const ask = [];
   const skipped = [];
   for (const f of fields) {
-    const rule = skipRules.find((r) => r.fields.test(f.name));
+    const special = hints.find((h) => h.platforms.includes(platform) && h.fields.test(f.name));
+    const rule = !special && skipRules.find((r) => r.fields.test(f.name));
     if (rule) skipped.push({ ...f, why: rule.why });
-    else ask.push(f);
+    else ask.push(special ? { ...f, hint: special.hint, best: special.best } : f);
   }
   return { ask, skipped };
 }

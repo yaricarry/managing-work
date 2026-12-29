@@ -59,11 +59,13 @@ function saveData(prefix, data) {
 const statusText = { filled: 'заполнено', empty: 'пусто', rule: 'пусто по правилу', check: 'ПРОВЕРЬТЕ' };
 
 async function fill(tab, name) {
-  const { rows, error } = await fillForm(tab, name, { label: platforms[name].label, log: console.log });
+  const { rows, error, debug } = await fillForm(tab, name, { label: platforms[name].label, log: console.log });
   console.table(rows.map((r) => ({
-    поле: r.field, итог: statusText[r.status], значение: r.value, 'нужно для публикации': r.required ? 'да' : '', почему: r.why })));
+    поле: r.field, итог: statusText[r.status], значение: r.value, нужно: r.required ? 'да' : '', почему: r.why })));
+  if (debug) saveData('debug', debug);
+  const missing = rows.filter((r) => r.required && !r.value).map((r) => r.field);
   const n = (s) => rows.filter((r) => r.status === s).length;
-  return `заполнено полей: ${n('filled')}${n('check') ? `, проверить: ${n('check')}` : ''}${error ? `, остановился: ${error}` : ''}`;
+  return `заполнено полей: ${n('filled')}${n('check') ? `, проверить: ${n('check')}` : ''}${missing.length ? `, заполните сами: ${missing.join(', ')}` : ''}${error ? `, остановился: ${error}` : ''}`;
 }
 
 async function main() {
@@ -96,7 +98,7 @@ async function main() {
       await tab.bringToFront();
       await expandFields(tab, name);
       const form = await listFields(tab, name);
-      const fields = form.fields.map((f) => ({ ...f, rule: f.kind === 'замер' ? '' : applyRules([f]).skipped[0]?.why ?? '' }));
+      const fields = form.fields.map((f) => ({ ...f, rule: f.kind === 'замер' ? '' : applyRules([f], name).skipped[0]?.why ?? '' }));
       result.push({ platform: name, category: form.category, lists: form.lists, fields });
       console.log(`\n${platforms[name].label}, категория: ${form.category || 'не выбрана'}, полей: ${fields.length}, из них замеров: ${fields.filter((f) => f.kind === 'замер').length}`);
       console.table(fields.map((f) => ({

@@ -39,6 +39,11 @@ async function close(tab, menu) {
   if (await menu.count()) throw Object.assign(new Error('список не закрылся'), { stop: true });
 }
 
+// Одна страна под разными именами: сайт знает только одно из них
+const countries = [['Turkey', 'Türkiye', 'Turkiye'], ['United States', 'USA', 'United States of America'],
+  ['United Kingdom', 'UK', 'Great Britain', 'England'], ['Czech Republic', 'Czechia'], ['South Korea', 'Korea', 'Korea, Republic of'],
+  ['Vietnam', 'Viet Nam'], ['Macau', 'Macao'], ['North Macedonia', 'Macedonia']];
+
 const ebay = {
   button: (tab, field) => tab.locator(`button[name=${JSON.stringify(`attributes.${field}`)}]`),
   menu: (tab) => tab.locator('.fake-menu-button__menu').filter({ visible: true }),
@@ -83,8 +88,25 @@ const grailed = {
   },
   menu: (tab) => tab.locator('[data-radix-menu-content], [class*="suggestionsContainer"]').filter({ visible: true }),
   items: (tab) => grailed.menu(tab).locator('[role="menuitem"]'),
+  country: (tab) => tab.locator('#country-of-origin'),
+  countryItems: (tab) => tab.locator('[class*="CountryOfOrigin"] li, [class*="CountryOfOrigin"][role="menuitem"], [class*="suggestionsContainer"] [role="menuitem"], [role="option"]').filter({ visible: true }),
+  async pickCountry(tab, value) {
+    const input = grailed.country(tab);
+    for (const name of [value, ...(countries.find((c) => c.some((x) => same(x, value))) ?? []).filter((x) => !same(x, value))]) {
+      await input.click({ timeout: 5000 });
+      await input.fill('');
+      await input.pressSequentially(name, { delay: 30 });
+      if (await clickOption(grailed.countryItems(tab), name, 3000)) return name;
+    }
+    // Список устроен иначе, чем ожидалось: запоминаем разметку для настройки, набранное убираем
+    const debug = await input.evaluate((e) => e.parentElement.parentElement.outerHTML.slice(0, 6000));
+    await input.fill('');
+    await input.blur();
+    throw Object.assign(new Error(`«${value}» не нашлось в списке стран, выберите сами`), { debug });
+  },
   designer: (tab) => tab.locator('#designer-autocomplete'),
-  enabled: async (tab, field) => (field === 'Designer' ? grailed.designer(tab) : await grailed.locate(tab, field)).isEnabled(),
+  enabled: async (tab, field) => (field === 'Designer' ? grailed.designer(tab)
+    : field === 'Country of origin' ? grailed.country(tab) : await grailed.locate(tab, field)).isEnabled(),
   async open(tab, field) {
     await (await grailed.locate(tab, field)).click({ timeout: 5000 });
     await grailed.items(tab).first().waitFor({ timeout: 5000 });
@@ -95,7 +117,7 @@ const grailed = {
     await tab.getByTestId('back-button').waitFor({ timeout: 5000 });
   },
   async options(tab, field) {
-    if (field === 'Designer') return {};
+    if (field === 'Designer' || field === 'Country of origin') return {};
     await grailed.open(tab, field);
     let options;
     if (field === 'Department / Category') {
@@ -111,6 +133,7 @@ const grailed = {
     return options.length ? { options } : { manual: 'список не прочитался' };
   },
   async pick(tab, field, value) {
+    if (field === 'Country of origin') return grailed.pickCountry(tab, value);
     if (field === 'Designer') {
       await grailed.designer(tab).click({ timeout: 5000 });
       await grailed.designer(tab).fill(value);
@@ -130,6 +153,7 @@ const grailed = {
     await close(tab, grailed.menu(tab));
   },
   async current(tab, field) {
+    if (field === 'Country of origin') return grailed.country(tab).inputValue();
     if (field !== 'Designer') return grailed.lists(tab).nth(places.get(tab)[field]).innerText();
     // Просто набранный текст не считается: дизайнер должен быть выбран из списка
     const chosen = await tab.getByLabel('Clear selected designer').count();
@@ -147,12 +171,13 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
   const done = (f, status, value, why) => rows.set(f.name, { field: f.name, required: f.required, status, value, why });
   await tab.bringToFront();
   let error = '';
+  let debug = '';
   try {
     // Подкатегория, дизайнер и размер открываются только после категории, отсюда несколько проходов
     for (let pass = 0; pass < 3; pass++) {
       await expandFields(tab, name);
       const form = await readForm(tab, name);
-      const { ask: allowed, skipped } = applyRules(form.fields);
+      const { ask: allowed, skipped } = applyRules(form.fields, name);
       for (const f of skipped) done(f, 'rule', '', f.why);
       const fields = [];
       for (const f of allowed.filter((x) => !rows.has(x.name))) {
@@ -179,10 +204,11 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
         }
         let error = '';
         try {
-          await site.pick(tab, f.name, f.value);
+          f.value = (await site.pick(tab, f.name, f.value)) || f.value;
         } catch (e) {
           if (e.stop) throw e;
           error = e.message.split('\n')[0];
+          debug = e.debug ?? debug;
           await close(tab, site.menu(tab));
         }
         // Верим только тому, что теперь показывает сама форма
@@ -196,7 +222,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
     }
   } catch (e) {
     error = e.message.split('\n')[0];
-    if (e.stop) return { rows: [...rows.values()], error };
+    if (e.stop) return { rows: [...rows.values()], error, debug };
   }
   // Замеры ставит код, поэтому они заполняются, даже если ИИ недоступен
   if (name === 'grailed') {
@@ -207,5 +233,5 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
       error ||= `замеры: ${e.message.split('\n')[0]}`;
     }
   }
-  return { rows: [...rows.values()], error };
+  return { rows: [...rows.values()], error, debug };
 }

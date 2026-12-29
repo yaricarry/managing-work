@@ -15,6 +15,16 @@ test('правила: замеры и неуказанное не доходят
   assert.ok(skipped.every((x) => x.why));
 });
 
+test('особые указания: страна только на Grailed, Style не остаётся пустым', () => {
+  const g = applyRules(f('Country of origin', 'Style', 'Material'), 'grailed');
+  assert.deepEqual(g.ask.map((x) => x.name), ['Country of origin', 'Style']);
+  assert.ok(g.ask.every((x) => x.hint));
+  assert.deepEqual(applyRules(f('Country of Origin', 'Style'), 'ebay').ask.map((x) => x.name), ['Style']);
+  const r = checkAnswer({ fields: [{ name: 'Style', value: 'basics', source: 'none' }, { name: 'Country of origin', value: 'Italy', source: 'none' }] },
+    [{ name: 'Style', best: true, options: ['Basics'] }, { name: 'Country of origin' }]);
+  assert.deepEqual(r.map((x) => x.value), ['Basics', '']);
+});
+
 test('ответ ИИ: чужие поля, догадки и значения вне списка отбрасываются', () => {
   const r = checkAnswer({ fields: [
     { name: 'Fit', value: 'slim', source: 'photo', reason: '' },

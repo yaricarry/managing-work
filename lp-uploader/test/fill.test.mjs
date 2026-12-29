@@ -63,6 +63,9 @@ c.onclick=top1;const simple=(b,l)=>b.onclick=()=>menu(l,v=>{b.textContent=v;shut
 simple(s,['Denim','Shorts']);simple(z,['US 31','US 32 / EU 48']);simple(y,['None','Basics']);
 D.oninput=()=>{m.innerHTML='<ul class="Designers-module__suggestionsContainer___Z">'+['Designer not listed','Denham Goods','Denham'].filter(t=>t.includes(D.value)).map(t=>'<li role="menuitem">'+t+'</li>').join('')+'</ul>';
  m.querySelectorAll('li').forEach(e=>e.onclick=()=>{D.value=e.textContent;x.innerHTML='<button aria-label="Clear selected designer"></button>';shut()})};
+const O=document.querySelector('#country-of-origin');
+O.oninput=()=>{m.innerHTML='<ul class="CountryOfOrigin-module__list___Q">'+['Italy','Türkiye'].filter(t=>O.value&&t.toLowerCase().startsWith(O.value.toLowerCase())).map(t=>'<li>'+t+'</li>').join('')+'</ul>';
+ m.querySelectorAll('li').forEach(e=>e.onclick=()=>{O.value=e.textContent;shut()})};
 addEventListener('keydown',e=>e.key==='Escape'&&shut());</script>`;
 
 test('Grailed: категория, затем зависимые поля', async () => {
@@ -70,9 +73,9 @@ test('Grailed: категория, затем зависимые поля', asyn
   await tab.setContent(grailedPage);
   const calls = [];
   const r = await fillForm(tab, 'grailed', { ask: answer({
-    'Department / Category': 'Menswear / Bottoms', 'Sub-category': 'Denim', Designer: 'Denham', Size: 'US 32 / EU 48' }, calls) });
+    'Department / Category': 'Menswear / Bottoms', 'Sub-category': 'Denim', Designer: 'Denham', Size: 'US 32 / EU 48', 'Country of origin': 'Turkey' }, calls) });
   assert.equal(r.error, '');
-  assert.deepEqual(byField(r), { 'Country of origin': 'rule:', 'Department / Category': 'filled:Menswear / Bottoms', Style: 'empty:',
+  assert.deepEqual(byField(r), { 'Country of origin': 'filled:Türkiye', 'Department / Category': 'filled:Menswear / Bottoms', Style: 'empty:',
     'Sub-category': 'filled:Denim', Designer: 'filled:Denham', Size: 'filled:US 32 / EU 48' });
   assert.deepEqual(calls[0][0].options, ['Menswear / Tops', 'Menswear / Bottoms', 'Womenswear / Dresses']);
   assert.equal(calls.length, 2);
@@ -83,8 +86,10 @@ test('Grailed: неизвестного дизайнера не оставляе
   const tab = await browser.newPage();
   await tab.setContent(grailedPage);
   assert.equal(byField(await fillForm(tab, 'grailed', { ask: answer({}) })).Size, 'empty:');
-  const r = byField(await fillForm(tab, 'grailed', { ask: answer({ 'Department / Category': 'Menswear / Tops', Designer: 'Nobody' }) }));
+  const r = byField(await fillForm(tab, 'grailed', { ask: answer({ 'Department / Category': 'Menswear / Tops', Designer: 'Nobody', 'Country of origin': 'Narnia' }) }));
   assert.equal(r.Designer, 'empty:');
+  assert.equal(r['Country of origin'], 'empty:');
+  assert.equal(await tab.locator('#country-of-origin').inputValue(), '');
   assert.equal(await tab.locator('#designer-autocomplete').inputValue(), '');
   const e = await fillForm(tab, 'grailed', { ask: async () => { throw new Error('лимит'); } });
   assert.equal(e.error, 'лимит');
