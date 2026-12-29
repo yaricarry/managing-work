@@ -53,3 +53,16 @@ test('ответ ИИ: несколько значений', () => {
     [{ name: 'Features', multi: true, options: ['Pockets', 'Stretch'] }]);
   assert.equal(r[0].value, 'Pockets | Stretch');
 });
+
+test('Features: Comfort добавляется всегда, если сайт его предлагает', () => {
+  const [rule] = applyRules(f('Features'), 'ebay').ask;
+  const value = (answer, options, multi = true) => checkAnswer({ fields: answer ? [{ name: 'Features', value: answer, source: 'photo', reason: '' }] : [] },
+    [{ ...rule, multi, options }])[0].value;
+  const list = ['Pockets', 'Logo', 'Belt Loops', 'Comfort'];
+  assert.equal(value('Pockets | Logo | Belt Loops', list), 'Comfort | Pockets | Logo | Belt Loops');
+  assert.equal(value('Comfort | Logo', list), 'Comfort | Logo');
+  assert.equal(value('', list), 'Comfort');
+  assert.equal(value('Logo', ['Logo']), 'Logo');
+  assert.equal(value('', ['Logo']), '');
+  assert.equal(value('Logo', list, false), 'Logo');
+});

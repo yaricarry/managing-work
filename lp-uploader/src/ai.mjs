@@ -85,7 +85,13 @@ export function checkAnswer(answer, fields) {
       if (!hit) reason = `«${value}» нет в списке сайта`;
       value = hit ?? '';
     }
-    return { ...f, value, source: value ? a.source : 'none', reason };
+    const always = f.always && (f.options ? f.options.find((o) => o.toLowerCase() === f.always.toLowerCase()) : f.always);
+    if (always && (f.multi || !value)) {
+      const rest = value.split(' | ').filter((v) => v && v.toLowerCase() !== always.toLowerCase());
+      value = [always, ...rest].join(' | ');
+      reason = `${always} — ваше правило. ${reason}`;
+    }
+    return { ...f, value, source: value ? a?.source ?? 'none' : 'none', reason };
   });
 }
 

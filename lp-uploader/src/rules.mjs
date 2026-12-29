@@ -29,6 +29,7 @@ export const skipRules = [
 ];
 
 // Особые указания: важнее запретов выше. best — выбрать ближайший вариант, а не оставлять пустым.
+// always — добавлять это значение к ответу ИИ, если сайт его предлагает.
 // value — ставить это значение без ИИ: всегда или, если задан titleWord, по слову в названии.
 // Для eBay список составлен по пометкам пользователя на форме Jeans 30.12.2026.
 const fromLabel = 'Look closely at every label and tag photo.';
@@ -64,7 +65,14 @@ export const hints = [
   },
   { platforms: ['ebay'], fields: /^personalize$/i, value: 'No', why: 'готовая вещь, без персонализации' },
   { platforms: ['ebay'], fields: /^(theme|season|pattern|fit)$/i, best: true, hint: closest },
-  { platforms: ['ebay'], fields: /^(features|accents|closure|pocket type)$/i, hint: 'Only what is clearly visible in the photos or written in the text.' },
+  {
+    platforms: ['ebay'],
+    fields: /^features$/i,
+    best: true,
+    always: 'Comfort', // есть в списке сайта — ставим всегда, вместе с выбором ИИ
+    hint: 'Always answer: choose the options that best describe the construction, details and everyday use seen in the photos. Claims a photo cannot prove (stretch, waterproof, insulated, breathable, organic and similar) only when a label or the text states them.',
+  },
+  { platforms: ['ebay'], fields: /^(accents|closure|pocket type)$/i, hint: 'Only what is clearly visible in the photos or written in the text.' },
   {
     platforms: ['grailed', 'ebay'],
     fields: /^style$/i,
@@ -86,7 +94,7 @@ export function applyRules(fields, platform, title = '') {
     }
     const rule = !special && skipRules.find((r) => r.fields.test(f.name));
     if (rule) skipped.push({ ...f, why: rule.why });
-    else ask.push(special ? { ...f, hint: special.hint, best: special.best, value: special.value, reason: special.why } : f);
+    else ask.push(special ? { ...f, hint: special.hint, best: special.best, always: special.always, value: special.value, reason: special.why } : f);
   }
   return { ask, skipped };
 }
