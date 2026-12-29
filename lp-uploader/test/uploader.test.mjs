@@ -81,6 +81,20 @@ test('сохраняет черновики на обеих площадках �
   assert.equal(hits.length, 4);
 });
 
+test('заполнение ИИ идёт до сохранения; испорченная им форма не сохраняется', async () => {
+  const run = (sku, fill) => new Uploader(context, journal, { log: () => {}, settings, fill }).run(parseArgs([sku]).items, { only: ['ebay'] });
+  const ok = await run('A-12', async () => {
+    assert.deepEqual(hits, []);
+    return 'ИИ заполнил полей: 2';
+  });
+  assert.equal(ok[0].status, 'saved');
+  assert.match(ok[0].note, /полей: 2/);
+  hits.length = 0;
+  const bad = await run('A-123', async (tab) => { await tab.locator('input').first().fill(''); return ''; });
+  assert.equal(bad[0].status, 'failed');
+  assert.deepEqual(hits, []);
+});
+
 test('--only снимает лишнюю площадку', async () => {
   assert.deepEqual(statuses(await go(['A-12'], { only: ['ebay'] })), ['A-12/ebay:saved']);
   assert.ok(!context.pages().some((p) => p.url().includes('grailed')));
@@ -169,8 +183,8 @@ test('запрещённую кнопку не нажимает, даже есл
 });
 
 test('разбор аргументов', () => {
-  assert.deepEqual(parseArgs(['A,B=77', 'C=https://my.listperfectly.com/listings/edit/9', '--only=ebay', '--retry']), {
-    items: [{ sku: 'A', id: null }, { sku: 'B', id: '77' }, { sku: 'C', id: '9' }], only: ['ebay'], retry: true });
+  assert.deepEqual(parseArgs(['A,B=77', 'C=https://my.listperfectly.com/listings/edit/9', '--only=ebay', '--retry', '--no-ai']), {
+    items: [{ sku: 'A', id: null }, { sku: 'B', id: '77' }, { sku: 'C', id: '9' }], only: ['ebay'], retry: true, ai: false });
   assert.throws(() => parseArgs(['--only=etsy']));
   assert.ok(!skuPattern('A-12').test('A-123') && skuPattern('A-12').test('x\nA-12'));
 });

@@ -5,11 +5,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { parseArgs } from './args.mjs';
-import { suggest } from './ai.mjs';
 import { platforms, settings } from './config.mjs';
-import { readForm } from './fields.mjs';
+import { fillForm } from './fill.mjs';
 import { readMenus } from './menus.mjs';
-import { applyRules } from './rules.mjs';
 import { Journal } from './journal.mjs';
 import { inspect, Uploader } from './uploader.mjs';
 
@@ -56,6 +54,16 @@ function saveData(prefix, data) {
   console.log(`Готово: ${file}`);
 }
 
+const statusText = { filled: 'заполнено', empty: 'пусто', rule: 'пусто по правилу', check: 'ПРОВЕРЬТЕ' };
+
+async function fill(tab, name) {
+  const { rows, error } = await fillForm(tab, name, { label: platforms[name].label, log: console.log });
+  console.table(rows.map((r) => ({
+    поле: r.field, итог: statusText[r.status], значение: r.value, 'нужно для публикации': r.required ? 'да' : '', почему: r.why })));
+  const n = (s) => rows.filter((r) => r.status === s).length;
+  return `ИИ заполнил полей: ${n('filled')}${n('check') ? `, проверить: ${n('check')}` : ''}${error ? `, остановился: ${error}` : ''}`;
+}
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === 'chrome') {
@@ -84,27 +92,17 @@ async function main() {
       Object.entries(ps).map(([platform, v]) => ({ sku, platform, ...v })));
     console.table(rows);
   } else if (cmd === 'check' || cmd === 'upload') {
-    const { items, only, retry } = parseArgs(rest);
+    const { items, only, retry, ai } = parseArgs(rest);
     if (!items.length) throw new Error(`Укажите SKU: npm run ${cmd} -- SKU1 SKU2`);
     const journal = new Journal(journalFile);
-    const report = await new Uploader(await connect(), journal).run(items, { only, retry, checkOnly: cmd === 'check' });
+    const report = await new Uploader(await connect(), journal, { fill: ai ? fill : null }).run(items, { only, retry, checkOnly: cmd === 'check' });
     console.log('\nИтог:');
     console.table(report);
     if (report.some((r) => r.status === 'failed' || r.status === 'unclear')) process.exitCode = 1;
-  } else if (cmd === 'suggest') {
-    // Предложения ИИ по открытым формам. На сайтах ничего не меняет.
-    for (const { name, p, tab } of await openForms()) {
-      const form = await readForm(tab, name);
-      const { ask, skipped } = applyRules(form.fields);
-      console.log(`\n${p.label}: «${form.title}», фото: ${form.photoUrls.length}. ИИ смотрит вещь, это может занять пару минут…`);
-      const answers = await suggest({ ...form, platform: p.label, fields: ask });
-      const need = (f) => (f.required ? 'да' : '');
-      console.table([
-        ...answers.map((f) => ({ поле: f.name, 'нужно для публикации': need(f), значение: f.value || '—', почему: f.reason })),
-        ...skipped.map((f) => ({ поле: f.name, 'нужно для публикации': need(f), значение: '(по правилу)', почему: f.why })),
-      ]);
-    }
-  } else throw new Error('Команды: chrome, inspect, menus, suggest, check, upload, status');
+  } else if (cmd === 'fill') {
+    // Открытые формы: заполнить пустое и ничего не сохранять
+    for (const { name, tab } of await openForms()) console.log(`${platforms[name].label}: ${await fill(tab, name)}. Черновик не сохранён.`);
+  } else throw new Error('Команды: chrome, inspect, menus, fill, check, upload, status');
 }
 
 // process.exit отключает нас от Chrome, не закрывая его.

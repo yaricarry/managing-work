@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { fillForm } from '../src/fill.mjs';
+
+// Макеты повторяют разметку списков из снимка `npm run menus` от 29.12.2026.
+let browser;
+before(async () => {
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium', proxy: { server: 'http://127.0.0.1:9' } });
+});
+after(() => browser.close());
+
+const answer = (values, calls = []) => async ({ fields }) => {
+  calls.push(fields);
+  return fields.map((f) => ({ ...f, value: values[f.name] ?? '', reason: 'тест' }));
+};
+const byField = (r) => Object.fromEntries(r.rows.map((x) => [x.field, `${x.status}:${x.value}`]));
+
+const ebayPage = `<input name="title" value="Jeans"><div id="req"></div><h3>Additional (optional)</h3><div id="add"></div>
+<button onclick="document.title='PUBLISHED'">List it</button><script>
+const F={Brand:Array.from({length:60},(_,i)=>'B'+i).concat('Denham'),Style:['Cropped','Vintage','Sport'],Inseam:['30'],Fit:['Slim','Extra-Slim'],'Leg Style':['Tapered'],Type:['Jeans'],Stuck:['One']};
+const val={Type:'Jeans'};let pop;
+const shut=()=>{pop?.remove();pop=null};
+for(const f in F){const b=document.createElement('button');b.name='attributes.'+f;b.textContent=val[f]??'';b.style='display:block;width:200px;height:30px';
+ (['Brand','Style','Inseam'].includes(f)?req:add).append(b);
+ b.onclick=()=>{if(pop)return shut();pop=document.createElement('div');pop.className='fake-menu-button__menu';b.after(pop);
+  const draw=(q)=>{const all=F[f].filter(x=>x.toLowerCase().includes(q.toLowerCase()));const list=all.slice(0,50);
+   pop.querySelector('.l').innerHTML='<div class="clipped">All options (total '+all.length+' options)</div><span name="options-attributes'+f+'"><div role="menu">'+list.map(x=>'<div role="menuitemradio"><span>'+x+'<span class="clipped">hidden words</span></span></div>').join('')+'</div></span>';
+   pop.querySelectorAll('[role=menuitemradio]').forEach((e,i)=>e.onclick=()=>{b.textContent=f==='Stuck'?'Other':list[i];shut()})};
+  pop.innerHTML='<input name="search-box-x"><div class="l"></div>';pop.querySelector('input').oninput=(e)=>draw(e.target.value);draw('')}}
+addEventListener('keydown',e=>e.key==='Escape'&&shut());</script>`;
+
+test('eBay: заполняет пустые поля, запрещённые и заполненные не трогает', async () => {
+  const tab = await browser.newPage();
+  await tab.setContent(ebayPage);
+  const calls = [];
+  const r = await fillForm(tab, 'ebay', { ask: answer({ Brand: 'denham', Style: 'Cropped', 'Leg Style': 'Tapered', Stuck: 'One' }, calls) });
+  assert.equal(r.error, '');
+  assert.deepEqual(byField(r), {
+    Inseam: 'rule:', Brand: 'filled:denham', Style: 'filled:Cropped', Fit: 'empty:', 'Leg Style': 'filled:Tapered', Stuck: 'check:Other' });
+  assert.equal(calls.length, 1);
+  const offered = Object.fromEntries(calls[0].map((f) => [f.name, f.options]));
+  assert.deepEqual(offered.Style, ['Cropped', 'Sport']); // Vintage не предлагаем
+  assert.equal(offered.Brand, undefined); // длинный список: через поиск
+  assert.equal(await tab.locator('[name="attributes.Inseam"]').innerText(), '');
+  assert.equal(await tab.title(), '');
+});
+
+const grailedPage = `<input name="title" value="Jeans"><textarea name="description">d</textarea>
+<button class="DropdownMenu-module__trigger___J" id="c">Department / Category</button>
+<button class="DropdownMenu-module__trigger___J" id="s" disabled>Sub-category (Select category first)</button>
+<input id="designer-autocomplete" disabled><span id="x"></span>
+<button class="DropdownMenu-module__trigger___J" id="z" disabled>Select Size (Select category first)</button>
+<button class="DropdownMenu-module__trigger___J" id="k">Blue</button><button class="DropdownMenu-module__trigger___J" id="u">Used</button>
+<button class="DropdownMenu-module__trigger___J" id="y">Select a Style</button><input id="country-of-origin">
+<button onclick="document.title='PUBLISHED'">PUBLISH</button><div id="m"></div><script>
+const D=document.querySelector('#designer-autocomplete'),shut=()=>m.innerHTML='';
+const menu=(items,pick,back)=>{m.innerHTML='<div role="menu" data-radix-menu-content>'+(back?'<div>MENSWEAR<button data-testid="back-button">&lt;</button></div>':'')+items.map(i=>'<div role="menuitem">'+i+'</div>').join('')+'</div>';
+ m.querySelectorAll('[role=menuitem]').forEach((e,i)=>e.onclick=()=>pick(items[i]));if(back)m.querySelector('button').onclick=back};
+const top1=()=>menu(['Menswear','Womenswear'],d=>menu(d==='Menswear'?['Tops','Bottoms']:['Dresses'],v=>{c.textContent=d+' / '+v;shut();s.disabled=z.disabled=D.disabled=false;s.textContent='Sub-category';z.textContent='Select Size'},top1));
+c.onclick=top1;const simple=(b,l)=>b.onclick=()=>menu(l,v=>{b.textContent=v;shut()});
+simple(s,['Denim','Shorts']);simple(z,['US 31','US 32 / EU 48']);simple(y,['None','Basics']);
+D.oninput=()=>{m.innerHTML='<ul class="Designers-module__suggestionsContainer___Z">'+['Designer not listed','Denham Goods','Denham'].filter(t=>t.includes(D.value)).map(t=>'<li role="menuitem">'+t+'</li>').join('')+'</ul>';
+ m.querySelectorAll('li').forEach(e=>e.onclick=()=>{D.value=e.textContent;x.innerHTML='<button aria-label="Clear selected designer"></button>';shut()})};
+addEventListener('keydown',e=>e.key==='Escape'&&shut());</script>`;
+
+test('Grailed: категория, затем зависимые поля', async () => {
+  const tab = await browser.newPage();
+  await tab.setContent(grailedPage);
+  const calls = [];
+  const r = await fillForm(tab, 'grailed', { ask: answer({
+    'Department / Category': 'Menswear / Bottoms', 'Sub-category': 'Denim', Designer: 'Denham', Size: 'US 32 / EU 48' }, calls) });
+  assert.equal(r.error, '');
+  assert.deepEqual(byField(r), { 'Country of origin': 'rule:', 'Department / Category': 'filled:Menswear / Bottoms', Style: 'empty:',
+    'Sub-category': 'filled:Denim', Designer: 'filled:Denham', Size: 'filled:US 32 / EU 48' });
+  assert.deepEqual(calls[0][0].options, ['Menswear / Tops', 'Menswear / Bottoms', 'Womenswear / Dresses']);
+  assert.equal(calls.length, 2);
+  assert.equal(await tab.title(), '');
+});
+
+test('Grailed: неизвестного дизайнера не оставляет, без категории дальше не идёт, сбой ИИ не роняет', async () => {
+  const tab = await browser.newPage();
+  await tab.setContent(grailedPage);
+  assert.equal(byField(await fillForm(tab, 'grailed', { ask: answer({}) })).Size, 'empty:');
+  const r = byField(await fillForm(tab, 'grailed', { ask: answer({ 'Department / Category': 'Menswear / Tops', Designer: 'Nobody' }) }));
+  assert.equal(r.Designer, 'empty:');
+  assert.equal(await tab.locator('#designer-autocomplete').inputValue(), '');
+  const e = await fillForm(tab, 'grailed', { ask: async () => { throw new Error('лимит'); } });
+  assert.equal(e.error, 'лимит');
+});

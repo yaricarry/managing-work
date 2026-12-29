@@ -73,10 +73,11 @@ async function safeClick(found, what) {
 }
 
 export class Uploader {
-  constructor(context, journal, { log = console.log, settings = {} } = {}) {
+  constructor(context, journal, { log = console.log, settings = {}, fill = null } = {}) {
     this.context = context;
     this.journal = journal;
     this.log = log;
+    this.fill = fill; // заполнение пустых полей с ИИ, необязательно
     this.s = { ...defaults, ...settings };
   }
 
@@ -267,9 +268,14 @@ export class Uploader {
         const p = platforms[name];
         try {
           const tab = await this.waitForTab(before, p);
-          const form = await this.waitForForm(tab, p, sku);
+          let form = await this.waitForForm(tab, p, sku);
+          let ai = '';
+          if (this.fill) {
+            ai = `, ${await this.fill(tab, name)}`;
+            form = await this.waitForForm(tab, p, sku); // форма цела и после заполнения
+          }
           const empty = p.empty && (await findOne(tab, p.empty.pattern, 0));
-          const info = `«${form.title}», фото: ${form.photos}${empty ? `, ${p.empty.note}` : ''}`;
+          const info = `«${form.title}», фото: ${form.photos}${empty ? `, ${p.empty.note}` : ''}${ai}`;
           if (checkOnly) {
             this.journal.set(sku, name, 'started', 'проверка без сохранения');
             add(name, 'checked', `${info}. Не сохранено, вкладка открыта`);

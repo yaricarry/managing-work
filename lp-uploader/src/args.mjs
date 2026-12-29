@@ -2,9 +2,10 @@ import { platforms } from './config.mjs';
 
 // Вещь: SKU, либо SKU=ID, либо SKU=ссылка на карточку LP.
 export function parseArgs(argv) {
-  const out = { items: [], only: Object.keys(platforms), retry: false };
+  const out = { items: [], only: Object.keys(platforms), retry: false, ai: true };
   for (const arg of argv) {
     if (arg === '--retry') out.retry = true;
+    else if (arg === '--no-ai') out.ai = false;
     else if (arg.startsWith('--only=')) {
       out.only = arg.slice(7).toLowerCase().split(',');
       const bad = out.only.filter((p) => !Object.hasOwn(platforms, p));

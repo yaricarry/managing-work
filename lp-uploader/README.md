@@ -42,7 +42,7 @@ npm run inspect
 ## Обновление
 
 ```bash
-curl -fsSL --remote-name-all --output-dir src "https://raw.githubusercontent.com/yaricarry/managing-work/refs/heads/claude/youthful-johnson-tdgkme/lp-uploader/src/{args,cli,config,journal,uploader,rules,ai,fields}.mjs"
+curl -fsSL --remote-name-all --output-dir src "https://raw.githubusercontent.com/yaricarry/managing-work/refs/heads/claude/youthful-johnson-tdgkme/lp-uploader/src/{args,cli,config,journal,uploader,rules,ai,fields,menus,fill}.mjs"
 ```
 
 ```bash
@@ -87,18 +87,28 @@ npm run menus
 
 Варианты он только читает и ничего не выбирает. Результат: `data/menus-*.json`.
 
-## Подсказки ИИ для пустых полей
+## Заполнение пустых полей с ИИ
 
-Нужен Claude Code на этом же компьютере, вход по подписке Claude. Откройте в рабочем
-Chrome черновик eBay или Grailed и выполните:
+Нужен Claude Code на этом же компьютере, вход по подписке Claude. `upload` и `check`
+заполняют пустые поля сами; `--no-ai` это отключает. Чтобы заполнить уже открытые формы
+черновиков и ничего не сохранять:
 
 ```bash
-npm run suggest
+npm run fill
 ```
 
-Команда показывает таблицу предложений и на сайтах ничего не меняет. Фото и текст вещи
-отправляются в Claude. Какие поля ИИ не заполняет, задано в `src/rules.mjs`: замеры (они
-уже в описании), состав, страна, год, артикулы, модель.
+ИИ видит фото и текст вещи (они отправляются в Claude) и выбирает только из вариантов
+сайта. Заполненные поля не меняются. После выбора скрипт перечитывает поле.
+
+| Итог | Что значит |
+|---|---|
+| `заполнено` | Значение видно в форме |
+| `пусто` | ИИ не уверен или варианта нет в списке |
+| `пусто по правилу` | Поле запрещено в `src/rules.mjs`: замеры, состав, страна, год, артикулы, модель |
+| `ПРОВЕРЬТЕ` | В форме не то, что ожидалось |
+
+Если ИИ недоступен, например кончился лимит, черновик сохраняется с пустыми полями.
+Размер eBay, если его не поставил LP, выбирается вручную.
 
 ## Предохранители
 
