@@ -320,7 +320,7 @@ export async function inspect(context) {
               // Только факт заполнения, без самого значения
               else if (/^(INPUT|TEXTAREA)$/.test(e.tagName)) o.filled = Boolean(e.value);
               if (e.labels?.length) o.label = e.labels[0].innerText.trim().slice(0, 80);
-              if (/^(BUTTON|A|H1|H2|H3)$/.test(e.tagName) || /button|checkbox|menuitem|tab$|status|alert/.test(o.role ?? ''))
+              if (/^(BUTTON|A|H1|H2|H3)$/.test(e.tagName) || /button|checkbox|menuitem|option|treeitem|radio|tab$|status|alert/.test(o.role ?? ''))
                 o.text = e.innerText.trim().slice(0, 80);
               if (/address/i.test(o.class ?? '')) delete o.text; // адрес продавца не собираем
               if (e.tagName === 'A') o.path = e.pathname;

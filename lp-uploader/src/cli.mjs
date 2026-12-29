@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { parseArgs } from './args.mjs';
-import { settings } from './config.mjs';
+import { suggest } from './ai.mjs';
+import { platforms, settings } from './config.mjs';
+import { readForm } from './fields.mjs';
+import { applyRules } from './rules.mjs';
 import { Journal } from './journal.mjs';
 import { inspect, Uploader } from './uploader.mjs';
 
@@ -61,7 +64,28 @@ async function main() {
     console.log('\nИтог:');
     console.table(report);
     if (report.some((r) => r.status === 'failed' || r.status === 'unclear')) process.exitCode = 1;
-  } else throw new Error('Команды: chrome, inspect, check, upload, status');
+  } else if (cmd === 'suggest') {
+    // Предложения ИИ по открытым формам. На сайтах ничего не меняет.
+    const pages = (await connect()).pages();
+    let forms = 0;
+    for (const [name, p] of Object.entries(platforms))
+      for (const tab of pages) {
+        if (!URL.canParse(tab.url())) continue;
+        const u = new URL(tab.url());
+        if (!p.hosts.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`)) || !p.formUrl.test(u.pathname)) continue;
+        forms++;
+        const form = await readForm(tab, name);
+        const { ask, skipped } = applyRules(form.fields);
+        console.log(`\n${p.label}: «${form.title}», фото: ${form.photoUrls.length}. ИИ смотрит вещь, это может занять пару минут…`);
+        const answers = await suggest({ ...form, platform: p.label, fields: ask });
+        const need = (f) => (f.required ? 'да' : '');
+        console.table([
+          ...answers.map((f) => ({ поле: f.name, 'нужно для публикации': need(f), значение: f.value || '—', почему: f.reason })),
+          ...skipped.map((f) => ({ поле: f.name, 'нужно для публикации': need(f), значение: '(по правилу)', почему: f.why })),
+        ]);
+      }
+    if (!forms) throw new Error('Нет открытых форм eBay или Grailed. Откройте черновик в рабочем Chrome.');
+  } else throw new Error('Команды: chrome, inspect, suggest, check, upload, status');
 }
 
 // process.exit отключает нас от Chrome, не закрывая его.

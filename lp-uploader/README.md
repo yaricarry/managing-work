@@ -42,7 +42,11 @@ npm run inspect
 ## Обновление
 
 ```bash
-curl -fsSL --remote-name-all --output-dir src "https://raw.githubusercontent.com/yaricarry/managing-work/refs/heads/claude/youthful-johnson-tdgkme/lp-uploader/src/{args,cli,config,journal,uploader}.mjs"
+curl -fsSL --remote-name-all --output-dir src "https://raw.githubusercontent.com/yaricarry/managing-work/refs/heads/claude/youthful-johnson-tdgkme/lp-uploader/src/{args,cli,config,journal,uploader,rules,ai,fields}.mjs"
+```
+
+```bash
+curl -fsSLO "https://raw.githubusercontent.com/yaricarry/managing-work/refs/heads/claude/youthful-johnson-tdgkme/lp-uploader/package.json"
 ```
 
 ## Работа
@@ -73,6 +77,19 @@ npm run upload -- SKU1 SKU2 SKU3
 | `unclear` | Сохранение нажато, подтверждения нет: проверьте вручную |
 | `failed` | Не сохранено, причина рядом |
 | `skipped` | Уже есть в журнале |
+
+## Подсказки ИИ для пустых полей
+
+Нужен Claude Code на этом же компьютере, вход по подписке Claude. Откройте в рабочем
+Chrome черновик eBay или Grailed и выполните:
+
+```bash
+npm run suggest
+```
+
+Команда показывает таблицу предложений и на сайтах ничего не меняет. Фото и текст вещи
+отправляются в Claude. Какие поля ИИ не заполняет, задано в `src/rules.mjs`: замеры (они
+уже в описании), состав, страна, год, артикулы, модель.
 
 ## Предохранители
 

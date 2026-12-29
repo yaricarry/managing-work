@@ -11,6 +11,7 @@
     "inspect": "node src/cli.mjs inspect",
     "check": "node src/cli.mjs check",
     "upload": "node src/cli.mjs upload",
+    "suggest": "node src/cli.mjs suggest",
     "status": "node src/cli.mjs status",
     "test": "node --test --test-concurrency=1"
   },
