@@ -30,7 +30,7 @@ const prompt = ({ platform, title, description, fields, photos }) => `You fill i
 First open every photo with the Read tool: ${photos.join(', ')}
 
 Return exactly one entry for each of these fields, with the name copied verbatim:
-${fields.map((f) => `- ${f.name}${f.options?.length ? ` (choose ${f.multi ? 'one to three' : 'one'} of: ${f.options.join(' | ')})` : ''}${f.multi ? '. Several values are allowed: separate them with " | ", at most three' : ''}${f.hint ? `. ${f.hint}` : ''}`).join('\n')}
+${fields.map((f) => `- ${f.name}${f.options?.length ? ` (choose ${f.multi ? 'one to three' : 'one'} of: ${f.options.join(' | ')})` : f.examples?.length ? ` (the site offers these and others: ${f.examples.join(' | ')})` : ''}${f.multi ? '. Several values are allowed: separate them with " | ", at most three' : ''}${f.hint ? `. ${f.hint}` : ''}`).join('\n')}
 
 Rules:
 - Give a value only when a photo, the title or the description clearly shows it. Otherwise return value "" and source "none". An empty field is better than a guess. An instruction next to a field overrides this rule for that field.

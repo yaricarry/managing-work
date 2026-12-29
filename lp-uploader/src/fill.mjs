@@ -57,29 +57,41 @@ const ebay = {
     await ebay.button(tab, field).click({ timeout: 5000 });
     await ebay.menu(tab).waitFor({ timeout: 5000 });
   },
-  // eBay сначала рисует 50 вариантов, остальные добавляет при прокрутке вниз
-  async loadAll(tab) {
-    for (let before = -1, now = await ebay.items(tab).count(); now > before && now < 400;) {
-      before = now;
+  // eBay сначала рисует 50 вариантов, остальные добавляет при прокрутке вниз. На некоторых списках
+  // прокрутка стирает или закрывает меню, поэтому помним всё прочитанное и вовремя останавливаемся.
+  async readAll(tab, total) {
+    const seen = new Set(await optionTexts(ebay.items(tab)));
+    while (seen.size && seen.size < total && total <= 400) {
+      const before = seen.size;
       await ebay.items(tab).last().evaluate((e) => {
-        for (let x = e.parentElement; x; x = x.parentElement) {
-          x.scrollTop = x.scrollHeight;
-          if (x.matches('.fake-menu-button__menu')) break;
-        }
-      });
-      await until(async () => (now = await ebay.items(tab).count()) > before, 1200);
+        let x = e.parentElement;
+        while (x && !x.matches('.fake-menu-button__menu') && !(x.scrollHeight > x.clientHeight + 5 && /auto|scroll/.test(getComputedStyle(x).overflowY))) x = x.parentElement;
+        if (x) x.scrollTop = x.scrollHeight;
+      }, null, { timeout: 1000 }).catch(() => {});
+      await until(async () => {
+        for (const t of await optionTexts(ebay.items(tab))) seen.add(t);
+        return seen.size > before;
+      }, 1500);
+      if (seen.size === before) break;
     }
+    seen.delete('');
+    return [...seen];
   },
   async options(tab, field) {
     await ebay.open(tab, field);
-    await until(() => ebay.items(tab).count(), 3000);
-    const multi = (await ebay.items(tab).first().getAttribute('role').catch(() => '')) === 'menuitemcheckbox';
-    const total = Number((await ebay.menu(tab).textContent()).match(/total (\d+) options/)?.[1] ?? 0);
-    if (total <= 400) await ebay.loadAll(tab);
-    const list = await optionTexts(ebay.items(tab));
-    await close(tab, ebay.menu(tab));
-    if (!list.length) return { manual: 'этот список выберите сами' };
-    return total > list.length ? { multi } : { options: list, multi }; // очень длинный список, например бренды: ищем через поиск
+    const menu = ebay.menu(tab);
+    await until(() => ebay.items(tab).count(), 4000);
+    const role = await ebay.items(tab).first().getAttribute('role', { timeout: 500 }).catch(() => '');
+    const total = Number((await menu.textContent()).match(/total (\d+) options/)?.[1] ?? 0);
+    const toggles = await menu.locator('.toggle-button').count();
+    const search = await menu.locator('input[name^="search-box"]').count();
+    const html = role ? '' : await menu.first().evaluate((e) => e.outerHTML.slice(0, 20000));
+    const list = await ebay.readAll(tab, total);
+    await close(tab, menu);
+    if (toggles || (!list.length && !search)) return { manual: 'этот список выберите сами', debug: toggles ? '' : html };
+    const multi = role ? role === 'menuitemcheckbox' : undefined;
+    // Список прочитан не весь (например, бренды): варианты для ИИ — только примеры, выбираем через поиск
+    return total > list.length || !list.length ? { multi, examples: list, debug: html } : { options: list, multi };
   },
   async pick(tab, f, value) {
     const picked = [];
@@ -94,10 +106,6 @@ const ebay = {
         for (const n of names) if (!hit && (await clickOption(items, n, timeout))) hit = n;
       };
       await attempt(ebay.items(tab), 400);
-      if (!hit && f.options) {
-        await ebay.loadAll(tab);
-        await attempt(ebay.items(tab), 200);
-      }
       if (!hit && (await search.count()))
         for (const n of names) {
           if (hit) break;
@@ -107,12 +115,18 @@ const ebay = {
           const found = ebay.menu(tab).locator('[role^="menuitem"]:not([name^="selectedOptions"] *)');
           if (await clickOption(found, n, 3000)) hit = n;
         }
+      if (!hit && f.options) {
+        if ((await ebay.menu(tab).count()) && (await search.count())) await search.fill('');
+        await ebay.readAll(tab, f.options.length + 1);
+        await attempt(ebay.items(tab), 200);
+      }
       if (hit) picked.push(hit);
-      else if (await ebay.menu(tab).count()) debug = await ebay.menu(tab).first().evaluate((e) => e.outerHTML.slice(0, 8000));
+      else if (await ebay.menu(tab).count()) debug = await ebay.menu(tab).first().evaluate((e) => e.outerHTML.slice(0, 20000));
       await tab.waitForTimeout(200);
     }
     await close(tab, ebay.menu(tab));
     if (!picked.length) throw Object.assign(new Error(`«${value}» не нашлось в списке сайта`), { debug });
+    f.debug = debug;
     return picked.join(' | '); // то, чего на сайте не нашлось, не ждём
   },
   async current(tab, f) {
@@ -241,8 +255,10 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
         if (!(await ops.enabled(tab, f.name))) continue;
         try {
           const r = await ops.options(tab, f.name);
+          const offer = (list) => list?.filter((o) => !hiddenOptions.test(o) || (/^vintage$/i.test(o) && /\bvintage\b/i.test(form.title)));
+          debug = r.debug || debug;
           if (r.manual) done(f, 'empty', '', r.manual);
-          else fields.push({ ...f, multi: r.multi, options: r.options?.filter((o) => !hiddenOptions.test(o) || (/^vintage$/i.test(o) && /\bvintage\b/i.test(form.title))) });
+          else fields.push({ ...f, multi: r.multi ?? Boolean(f.always), options: offer(r.options), examples: offer(r.examples) });
         } catch (e) {
           if (e.stop) throw e;
           await close(tab, site.menu(tab));
@@ -260,6 +276,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
         let unsure = false;
         try {
           f.value = (await ops.pick(tab, f, f.value)) || f.value;
+          debug = f.debug || debug;
         } catch (e) {
           if (e.stop) throw e;
           problem = e.message.split('\n')[0];

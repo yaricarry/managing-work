@@ -191,3 +191,25 @@ for (const [size, how] of [[120, 'прокрутка'], [900, 'поиск']])
     assert.deepEqual(byField(r), { Theme: 'filled:Classic' });
     assert.equal(calls[0][0].options?.length, how === 'прокрутка' ? 122 : undefined);
   });
+
+// Так вели себя Features на настоящем eBay: до прокрутки варианты есть, после — пусто.
+for (const [how, broken] of [['стирает варианты', "pop.querySelector('.s').innerHTML=''"], ['закрывает меню', 'shut()']])
+  test(`eBay Features: прокрутка ${how}, но поле заполняется`, async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(`<input name="title" value="J"><button name="attributes.Features" style="width:99px;height:20px"></button><script>
+    const all=['Comfort','Logo'].concat(Array.from({length:70},(_,i)=>'F'+i),'Pockets');const sel=new Set();let pop;const b=document.querySelector('button');
+    const shut=()=>{pop?.remove();pop=null};
+    b.onclick=()=>{if(pop)return shut();pop=document.createElement('div');pop.className='fake-menu-button__menu';b.after(pop);
+     pop.innerHTML='<input name="search-box-x"><div class="s" style="height:100px;overflow:auto"></div>';const s=pop.querySelector('.s'),q=pop.querySelector('input');
+     const draw=()=>{const l=all.filter(x=>x.toLowerCase().includes(q.value.toLowerCase()));
+      s.innerHTML='<span name="selectedOptions-x">'+[...sel].map(x=>'<div role="menuitemcheckbox" aria-checked="true">'+x+'</div>').join('')+'</span><p>All options (total '+l.length+' options)</p><span name="options-x">'+l.slice(0,50).map(x=>'<div role="menuitemcheckbox" aria-checked="'+sel.has(x)+'">'+x+'</div>').join('')+'</span>';
+      s.querySelectorAll('[role]').forEach(e=>e.onclick=()=>{const v=e.textContent;sel.has(v)?sel.delete(v):sel.add(v);b.textContent=sel.size+' selected';draw()})};
+     s.onscroll=()=>{if(s.scrollTop+s.clientHeight>=s.scrollHeight-5&&s.scrollHeight>500){${broken}}};q.oninput=draw;draw()};
+    addEventListener('keydown',e=>e.key==='Escape'&&shut());</script>`);
+    const calls = [];
+    const ask = async (form) => { calls.push(form.fields); return form.fields.map((f) => ({ ...f, value: 'Comfort | Logo | Pockets', reason: '' })); };
+    const r = await fillForm(tab, 'ebay', { ask });
+    assert.deepEqual(byField(r), { Features: 'filled:Comfort | Logo | Pockets' });
+    assert.equal(calls[0][0].options, undefined);
+    assert.equal(calls[0][0].examples.length, 50);
+  });
