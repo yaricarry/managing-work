@@ -4,7 +4,8 @@ import { assertLoggedIn, findOne, fullText, safeClick, sleep, Uploader } from '.
 
 // Привязка опубликованных вещей: находим объявление по SKU, берём номер из ссылки
 // и вписываем его в карточку LP, раздел Inventory and Sales → Platform IDs.
-// На eBay и Grailed только читаем. В LP меняем только эти два поля.
+// Затем отмечаем там же плитки eBay и Grailed. Плитку SOLD не нажимаем никогда.
+// На eBay и Grailed только читаем.
 
 // Повторяет чтение, пока результат не перестанет меняться в течение quiet мс.
 async function settled(read, { quiet, timeout, ready = () => true }) {
@@ -22,6 +23,9 @@ async function settled(read, { quiet, timeout, ready = () => true }) {
   } while (Date.now() < end);
   return null;
 }
+
+const tileNames = ['SOLD', 'eBay', 'Etsy', 'Poshmark', 'Mercari', 'Amazon', 'Grailed', 'Facebook', 'Depop', 'Kidizen', 'Shopify',
+  'Instagram', 'Listing Party', 'Vestiaire', 'Whatnot', 'Vinted', 'Reverb', 'Curtsy'];
 
 export class Linker {
   constructor(context, journal, { log = console.log, settings = {} } = {}) {
@@ -177,7 +181,111 @@ export class Linker {
     throw new Error('не нашёл поля Platform IDs в карточке LP');
   }
 
+  async save(page) {
+    const save = await findOne(page, lp.editSave, this.s.stepTimeout);
+    if (!save) throw new Error('не нашёл кнопку Save & Close');
+    const off = () => save.first().evaluate((e) => e.disabled || e.getAttribute('aria-disabled') === 'true');
+    for (let i = 0; i < 15 && (await off()); i++) await sleep(200);
+    if (await off()) throw new Error('кнопка Save & Close неактивна. Не сохранено');
+    await safeClick(save, 'Save & Close');
+    await save.first().waitFor({ state: 'hidden', timeout: this.s.saveTimeout }).catch(() => {});
+    await sleep(this.s.searchPause);
+  }
+
+  // Какие плитки отмечены. Отмеченная выглядит иначе, чем большинство: другой цвет рамки или фона, галочка в checkbox.
+  async tiles(page) {
+    const all = await page.evaluate(({ names, title }) => {
+      const vis = (e) => e.getClientRects().length > 0;
+      const text = (e) => e.textContent.replace(/\s+/g, ' ').trim();
+      const leaves = (root, test) => [...root.querySelectorAll('*')].filter((e) => vis(e) && test(text(e)) && ![...e.children].some((c) => test(text(c))));
+      const heads = leaves(document.body, (t) => new RegExp(title, 'i').test(t));
+      if (heads.length !== 1) return null;
+      const find = (root) => names.flatMap((n) => leaves(root, (t) => t === n).map((e) => [n, e]));
+      let box = heads[0];
+      while (box.parentElement && !['SOLD', 'eBay', 'Grailed', 'Etsy'].every((n) => find(box).some(([x]) => x === n))) box = box.parentElement;
+      const labels = find(box);
+      const out = {};
+      document.querySelectorAll('[data-lp-tile]').forEach((e) => e.removeAttribute('data-lp-tile'));
+      for (const [name, label] of labels) {
+        if (labels.filter(([n]) => n === name).length !== 1) return null;
+        let tile = label;
+        while (tile.parentElement && !labels.some(([, l]) => l !== label && tile.parentElement.contains(l))) tile = tile.parentElement;
+        const area = (e) => { const r = e.getBoundingClientRect(); return r.width * r.height; };
+        const big = [tile, ...tile.querySelectorAll('*')].filter((e) => !e.closest('svg') && e.tagName !== 'IMG' && (e.contains(label) || area(e) > area(tile) * 0.7));
+        const css = big.map((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.boxShadow, parseFloat(c.borderTopWidth) ? c.borderTopColor : '', parseFloat(c.outlineWidth) && c.outlineStyle !== 'none' ? c.outlineColor : ''].join(); });
+        const on = [tile, ...tile.querySelectorAll('*')].some((e) => e.checked || ['aria-pressed', 'aria-checked', 'aria-selected'].some((x) => e.getAttribute(x) === 'true'));
+        label.setAttribute('data-lp-tile', name);
+        tile.querySelectorAll('input').forEach((e) => e.setAttribute('data-lp-tile-input', name));
+        out[name] = JSON.stringify([[...new Set(css)].sort(), on]);
+      }
+      return out;
+    }, { names: tileNames, title: lp.tilesTitle.source });
+    if (!all || !['SOLD', 'eBay', 'Grailed'].every((n) => all[n])) return null;
+    const count = {};
+    for (const look of Object.values(all)) count[look] = (count[look] ?? 0) + 1;
+    const [plain, n] = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+    if (n * 2 <= Object.keys(all).length) return null; // большинства нет, судить не по чему
+    return Object.fromEntries(Object.entries(all).map(([name, look]) => [name, look !== plain]));
+  }
+
+  // Карточка уже открыта, раздел раскрыт. names — площадки, где вещь сейчас опубликована.
+  async markTiles(page, id, sku, names) {
+    const label = (name) => platforms[name].lpTile;
+    const view = async () => {
+      await page.mouse.move(0, 0); // наведённая мышь меняет цвет плитки
+      return settled(() => this.tiles(page), { quiet: this.s.quiet, timeout: 3000 });
+    };
+    const fail = async (message) => {
+      this.debug = await page.evaluate(() => {
+        let box = document.querySelector('[data-lp-tile="eBay"]') ?? document.body;
+        while (box.parentElement && box.outerHTML.length < 6000) box = box.parentElement;
+        return box.outerHTML.replace(/ value="[^"]*"/g, '').slice(0, 30000);
+      });
+      throw new Error(message);
+    };
+    const before = await view();
+    if (!before) await fail('не разобрал плитки площадок');
+    if (before.SOLD) throw new Error('вещь отмечена как SOLD');
+    const todo = names.filter((name) => !before[label(name)]);
+    if (!todo.length) return 'плитка уже отмечена';
+    const others = () => page.evaluate((own) => Object.fromEntries([...document.querySelectorAll('input, textarea')]
+      .filter((e) => e.name && !own.includes(e.getAttribute('data-lp-tile-input'))).map((e, i) => [`${e.name}#${i}`, `${e.value}|${e.checked}`])), todo.map(label));
+    const fields = await others();
+    for (const name of todo) {
+      const tile = page.locator(`[data-lp-tile="${label(name)}"]`);
+      if ((await tile.count()) !== 1 || (await tile.innerText()).trim() !== label(name)) await fail('не нашёл плитку');
+      await tile.click({ timeout: 5000 });
+    }
+    const after = await view();
+    if (!after || todo.some((name) => !after[label(name)])) await fail('нажал, но отметки не вижу. Не сохранял');
+    if (Object.keys(before).some((n) => !todo.some((name) => label(name) === n) && before[n] !== after[n])) await fail('изменились чужие плитки. Не сохранял');
+    const now = await others();
+    const changed = [...new Set([...Object.keys(fields), ...Object.keys(now)])].filter((k) => fields[k] !== now[k]);
+    if (changed.length) await fail(`вместе с плиткой изменились поля: ${changed.slice(0, 5).join(', ')}. Не сохранял`);
+    await this.save(page);
+    await this.openEdit(page, id, sku);
+    const ids = await this.platformIds(page);
+    const saved = await view();
+    if (names.some((name) => !ids[name])) await fail('после сохранения не вижу номера');
+    if (!saved || names.some((name) => !saved[label(name)])) await fail('после сохранения отметки не вижу');
+    return 'плитка отмечена';
+  }
+
   async write(page, id, sku, wanted) {
+    const result = await this.writeIds(page, id, sku, wanted);
+    // Отмечаем только то, что сейчас опубликовано и чей номер стоит в LP
+    const names = Object.keys(result).filter((n) => ['linked', 'already'].includes(result[n][0]) && wanted[n] && result[n][1] === wanted[n]);
+    if (!names.length) return result;
+    try {
+      const note = await this.markTiles(page, id, sku, names);
+      for (const n of names) result[n][1] += `, ${note}`;
+    } catch (e) {
+      for (const n of names) result[n] = ['unclear', `${result[n][1]} в LP есть, плитку проверьте сами: ${e.message.split('\n')[0]}`];
+    }
+    return result;
+  }
+
+  async writeIds(page, id, sku, wanted) {
     const result = {};
     await this.openEdit(page, id, sku);
     const now = await this.platformIds(page);
@@ -196,14 +304,7 @@ export class Linker {
     const after = await this.platformIds(page);
     for (const [name, value] of Object.entries(put)) if (after[name] !== value) throw new Error('номер не вписался в поле. Не сохранял');
     if ((await others()) !== before) throw new Error('вместе с номером изменились другие поля. Не сохранял');
-    const save = await findOne(page, lp.editSave, this.s.stepTimeout);
-    if (!save) throw new Error('не нашёл кнопку Save & Close');
-    const off = () => save.first().evaluate((e) => e.disabled || e.getAttribute('aria-disabled') === 'true');
-    for (let i = 0; i < 15 && (await off()); i++) await sleep(200);
-    if (await off()) throw new Error('кнопка Save & Close неактивна. Не сохранено');
-    await safeClick(save, 'Save & Close');
-    await save.first().waitFor({ state: 'hidden', timeout: this.s.saveTimeout }).catch(() => {});
-    await sleep(this.s.searchPause);
+    await this.save(page);
     // Верим только тому, что показывает заново открытая карточка
     try {
       await this.openEdit(page, id, sku);

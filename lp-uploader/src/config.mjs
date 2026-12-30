@@ -30,6 +30,7 @@ export const lp = {
   editUrl: (id) => `https://my.listperfectly.com/listings/edit/${id}`,
   editSku: 'input[placeholder="SKU"]',
   editSave: /^\s*save & close\s*$/i,
+  tilesTitle: /^\s*Select Sold if Your Listing Has Been Sold\s*$/i,
   idsSection: /^\s*Inventory and Sales\s*$/i,
   oneItem: /^\s*1 item selected\s*$/i,
 };
@@ -46,6 +47,7 @@ export const platforms = {
     savedUrl: /^\/sh\/lst\/drafts\/?$/,
     activeUrl: 'https://www.ebay.com/sh/lst/active',
     activeSearch: 'input[name="keyword"]',
+    lpTile: 'eBay', // плитка площадки в LP над Platform IDs
     lpLabel: 'eBay Item #', // подпись поля в LP, раздел Platform IDs
   },
   grailed: {
@@ -61,6 +63,7 @@ export const platforms = {
     savedUrl: /^\/sell\/drafts\/?$/,
     activeUrl: 'https://www.grailed.com/sell/for-sale',
     activeSearch: 'input[type="search"]',
+    lpTile: 'Grailed',
     lpLabel: 'Grailed Item #',
     empty: { pattern: /^\s*department \/ category\s*$/i, note: 'категория не заполнена' },
   },
