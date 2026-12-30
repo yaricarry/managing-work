@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { _electron } from 'playwright-core';
+import { closePlainChrome } from '../src/chrome.mjs';
 
 const skip = process.platform === 'linux' && !process.env.DISPLAY && 'нет экрана';
 const home = mkdtempSync(join(tmpdir(), 'lp-win-'));
@@ -23,6 +24,7 @@ before(async () => {
 });
 after(async () => {
   await app?.close();
+  await closePlainChrome(join(home, '.lp-uploader-chrome'));
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -56,7 +58,10 @@ test('окно: от ввода артикулов до итога', { skip }, a
   await win.waitForSelector('#back:not([hidden])', { timeout: 40_000 });
   await shot('done');
   assert.equal(await win.innerText('#sum'), 'Черновики готовы: 2 вещи');
-  assert.ok(await win.isVisible('#ln2'));
+  await win.click('#see');
+  await win.waitForFunction(() => document.querySelector('#see').hidden);
+  assert.equal(await win.innerText('#ln2'), 'Опубликовано, привязать к LP');
+  await shot('free');
   const { hits, auth } = await app.evaluate(() => ({ hits: globalThis.hits, auth: globalThis.auth }));
   assert.equal(hits.filter((h) => h.endsWith('/SAVED')).length, 4);
   assert.ok(!hits.some((h) => h.endsWith('/PUBLISHED')));
@@ -81,7 +86,7 @@ test('повтор уже загруженной вещи: предупрежд�
 
 test('окно заперто: нет Node, нет перехода на сайты и лишних команд', { skip }, async () => {
   assert.deepEqual(await win.evaluate(() => [typeof require, typeof process, Object.keys(window.app).sort().join()]),
-    ['undefined', 'undefined', 'chrome,find,mac,on,repeat,start,state,stop']);
+    ['undefined', 'undefined', 'chrome,find,free,mac,on,repeat,start,state,stop']);
   const url = win.url();
   await win.evaluate(() => { location.href = 'https://example.com/'; });
   await win.waitForTimeout(300);

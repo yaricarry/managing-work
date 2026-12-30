@@ -3,18 +3,20 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, beforeEach, test } from 'node:test';
-import { mockLaunch, settings } from './app-sites.mjs';
+import { mockLaunch, mockPlain, settings } from './app-sites.mjs';
 
 const home = mkdtempSync(join(tmpdir(), 'lp-app-'));
 process.env.LP_HOME = home;
 const { checkRequest, Engine } = await import('../app/engine.mjs');
+const { closePlainChrome, profilePid } = await import('../src/chrome.mjs');
+const { chromeProfile } = await import('../src/paths.mjs');
 let engine, events, hits, mode;
 beforeEach(() => {
   rmSync(join(home, 'journal.json'), { force: true });
   events = []; hits = []; mode = {};
-  engine = new Engine({ launch: mockLaunch(home, hits, mode), ask: async () => [], settings, emit: (n, d) => events.push([n, d]) });
+  engine = new Engine({ launch: mockLaunch(chromeProfile, hits, mode), plain: mockPlain(chromeProfile), ask: async () => [], settings, emit: (n, d) => events.push([n, d]) });
 });
-afterEach(() => engine.close());
+afterEach(async () => { await engine.close(); await closePlainChrome(chromeProfile); });
 after(() => rmSync(home, { recursive: true, force: true }));
 const until = async (f) => { for (let i = 0; i < 100; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail('не дождался'); };
 const results = () => engine.report.map((r) => `${r.sku}/${r.platform}:${r.status}${r.status === 'failed' ? ` ${r.note}` : ''}`);
@@ -30,7 +32,6 @@ test('принимает только артикулы и две команды'
 
 test('Chrome запускается без открытого порта; фото находятся по артикулу', async () => {
   engine.find('A0175');
-  await assert.rejects(engine.start({ mode: 'upload', skus: ['A0175'] }), /откройте рабочий Chrome/);
   await engine.openChrome();
   engine.find('A9999');
   await until(() => engine.found.get('A9999')?.status === 'missing' && engine.found.get('A0175')?.status === 'ok');
@@ -77,4 +78,29 @@ test('привязка сообщает итог по каждой площад�
   await engine.start({ mode: 'link', skus: ['A0175'] });
   assert.deepEqual(engine.report.map((r) => r.mode), ['link', 'link']);
   assert.ok(engine.report.every((r) => !['linked', 'already'].includes(r.status)));
+});
+
+test('обычный Chrome открывается без управления и возвращается скрипту', { skip: process.platform === 'linux' && !process.env.DISPLAY && 'нет экрана' }, async () => {
+  await engine.openChrome();
+  await engine.freeChrome(true);
+  assert.equal(engine.chrome, 'free');
+  assert.equal(engine.context, null);
+  const command = readFileSync(`/proc/${profilePid(chromeProfile)}/cmdline`, 'utf8');
+  assert.doesNotMatch(command, /remote-debugging/);
+  assert.match(command, /ebay\.com\/sh\/lst\/drafts.*grailed\.com\/sell\/drafts/);
+  await engine.start({ mode: 'upload', skus: ['A0175'] }); // забирает Chrome обратно
+  assert.deepEqual(results(), ['A0175/ebay:saved', 'A0175/grailed:saved']);
+  await engine.freeChrome();
+  process.kill(profilePid(chromeProfile), 'SIGTERM');
+  await until(() => engine.chrome === 'off');
+});
+
+test('проверка «вы не бот» на Grailed: понятная ошибка, eBay сохранён', async () => {
+  mode.guard = true;
+  await engine.openChrome();
+  await engine.start({ mode: 'upload', skus: ['A0175'] });
+  assert.deepEqual(engine.report.map((r) => r.status), ['saved', 'failed']);
+  assert.match(engine.report[1].note, /вы не бот/);
+  await engine.start({ mode: 'link', skus: ['A0175'] });
+  assert.match(engine.report.find((r) => r.platform === 'grailed').note, /вы не бот/);
 });

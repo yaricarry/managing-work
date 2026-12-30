@@ -1,3 +1,4 @@
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -15,23 +16,52 @@ export function chromePath() {
   return found;
 }
 
-// Chrome с этим профилем уже работает? Замок хранит номер процесса: имя-компьютера-1234
-function profileBusy(profile) {
+// Номер процесса Chrome, который сейчас работает с этим профилем, или 0.
+// Замок хранит его в виде имя-компьютера-1234; по команде запуска убеждаемся, что это он.
+export function profilePid(profile) {
   try {
     const pid = Number(readlinkSync(join(profile, 'SingletonLock')).match(/-(\d+)$/)?.[1]);
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e.code === 'EPERM';
+    const command = execFileSync('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
+    return command.includes(`--user-data-dir=${profile}`) ? pid : 0;
+  } catch {
+    return 0;
   }
+}
+
+export async function waitClosed(profile, timeout = 15_000) {
+  const end = Date.now() + timeout;
+  while (profilePid(profile)) {
+    if (Date.now() > end) return false;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return true;
+}
+
+// Обычный Chrome для человека: тот же профиль, но никакого управления.
+export async function openPlainChrome(profile, urls, { executablePath = chromePath(), extraArgs = [] } = {}) {
+  const child = spawn(executablePath, [`--user-data-dir=${profile}`, '--no-first-run', ...extraArgs, ...urls], { detached: true, stdio: 'ignore' });
+  child.on('error', () => {});
+  child.unref();
+  const end = Date.now() + 15_000;
+  while (!profilePid(profile)) {
+    if (Date.now() > end) throw new Error('Обычный Chrome не открылся.');
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+// Просим Chrome закрыться, как при Cmd+Q
+export async function closePlainChrome(profile) {
+  const pid = profilePid(profile);
+  if (!pid) return;
+  process.kill(pid, 'SIGTERM');
+  if (!(await waitClosed(profile))) throw new Error('Chrome не закрылся. Закройте его через Cmd+Q и повторите.');
 }
 
 // Управление идёт по закрытому каналу между приложением и Chrome. Порт не открывается,
 // поэтому другие программы подключиться к этому окну не могут.
 // Стандартные флаги Playwright отключены: они выключают расширения и связку ключей.
 export async function launchChrome(profile, { executablePath = chromePath(), extraArgs = [] } = {}) {
-  if (profileBusy(profile))
-    throw new Error('Рабочий Chrome уже открыт из терминала. Закройте его через Cmd+Q и нажмите ещё раз.');
+  if (profilePid(profile)) throw new Error('Этот Chrome уже открыт. Закройте его через Cmd+Q и нажмите ещё раз.');
   return chromium.launchPersistentContext(profile, {
     executablePath,
     headless: false,

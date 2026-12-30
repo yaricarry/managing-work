@@ -14,6 +14,7 @@ let mode = 'upload';
 let view = 'enter';
 let chrome = 'off';
 let stopping = false;
+const open = () => chrome === 'on' || chrome === 'free';
 const items = {}; // фото и название по артикулу
 const rows = {}; // итог по `артикул/площадка`
 const color = {};
@@ -68,7 +69,7 @@ function drawTags() {
     tag.append(picture(sku), sku, x);
     $('sku').before(tag);
   }
-  $('up').disabled = $('ln').disabled = !skus.length || chrome !== 'on';
+  $('up').disabled = $('ln').disabled = !skus.length || !open();
   $('sku').placeholder = skus.length ? '' : 'A0175 A0166';
 }
 
@@ -182,13 +183,17 @@ function show(next) {
   const uploaded = batch.some((sku) => Object.keys(sites).some((p) => rows[`${sku}/${p}`]?.status === 'saved' || rows[`${sku}/${p}`]?.before === 'saved' || rows[`${sku}/${p}`]?.mode === 'link'));
   const unlinked = mode === 'link' && summary() !== 'Все вещи привязаны к LP';
   $('next').hidden = view !== 'done' || !(mode === 'upload' ? uploaded : unlinked);
-  $('ln2').textContent = mode === 'upload' ? 'Опубликовано, привязать к LP' : 'Повторить привязку';
-  $('ln2').disabled = chrome !== 'on';
+  // Сначала проверка в обычном Chrome, потом привязка
+  const look = mode === 'upload' && chrome !== 'free';
+  $('see').hidden = !look;
+  $('see').disabled = chrome === 'wait';
+  $('ln2').className = `act${look ? '' : ' main'}`;
+  $('ln2').textContent = look ? 'Привязать к LP' : mode === 'upload' ? 'Опубликовано, привязать к LP' : 'Повторить привязку';
+  $('ln2').disabled = chrome === 'wait';
   $('safe').textContent =
     view === 'run' ? (stopping ? 'Заканчиваю текущий шаг' : 'Не трогайте рабочий Chrome, пока идёт работа')
-    : view === 'enter' ? (chrome === 'on' ? 'Перед запуском спросит Touch ID. Публикуете только вы.' : 'Откройте рабочий Chrome, чтобы увидеть фото и начать')
-    : chrome !== 'on' ? 'Рабочий Chrome закрыт. Откройте его на экране новой партии'
-    : mode === 'upload' ? 'Сначала проверьте и опубликуйте черновики сами' : 'Номера объявлений и плитки площадок стоят в карточках LP';
+    : view === 'enter' ? (open() ? 'Перед запуском спросит Touch ID. Публикуете только вы.' : 'Откройте рабочий Chrome, чтобы увидеть фото и начать')
+    : mode === 'upload' ? (chrome === 'free' ? 'Опубликуйте черновики сами, потом привяжите' : 'Откроется обычный Chrome, без управления скриптом') : 'Номера объявлений и плитки площадок стоят в карточках LP';
   if (view === 'done') $('sum').textContent = summary();
   if (view === 'done' && unlinked) $('safe').textContent = 'Повторять безопасно: уже вписанные номера не меняются';
 }
@@ -197,8 +202,8 @@ function setChrome(state) {
   chrome = state;
   const on = chrome === 'on';
   $('chrome').className = `chrome${on ? ' on' : ''}`;
-  $('cs').textContent = on ? 'Рабочий Chrome открыт' : chrome === 'wait' ? 'Открываю рабочий Chrome' : 'Рабочий Chrome закрыт';
-  $('cb').textContent = on ? 'Показать окно' : 'Открыть Chrome';
+  $('cs').textContent = on ? 'Chrome готов к работе' : chrome === 'free' ? 'Chrome открыт для вас' : chrome === 'wait' ? 'Переключаю Chrome' : 'Рабочий Chrome закрыт';
+  $('cb').textContent = on ? 'Открыть обычный' : chrome === 'free' ? 'Вернуть скрипту' : 'Открыть Chrome';
   $('cb').disabled = chrome === 'wait';
   drawTags();
   show(view);
@@ -216,9 +221,10 @@ async function work(command, before) {
     fail(e);
   } finally {
     begin = null;
-    if (view === 'run') show('done'), drawList();
+    show(view === 'run' ? 'done' : view);
+    if (view === 'done') drawList();
     drawTags();
-    $('ln2').disabled = chrome !== 'on';
+    $('ln2').disabled = chrome === 'wait';
   }
 }
 function launch(next, list) {
@@ -274,7 +280,8 @@ $('sku').onkeydown = (e) => {
   }
 };
 $('box').onclick = (e) => e.target === $('box') && $('sku').focus();
-$('cb').onclick = () => { fail(); window.app.chrome().catch(fail); };
+$('cb').onclick = () => { fail(); (chrome === 'on' ? window.app.free(false) : window.app.chrome()).catch(fail); };
+$('see').onclick = () => { fail(); window.app.free(true).catch(fail); };
 // Недописанный артикул не теряем: он либо попадёт в партию, либо остановит запуск
 const ready = (next) => () => {
   if ($('sku').value.trim()) take($('sku').value);

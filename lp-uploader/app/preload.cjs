@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('app', {
   mac: process.platform === 'darwin',
   state: () => call('state'),
   chrome: () => call('chrome'),
+  free: (check) => call('free', check),
   find: (sku) => call('find', sku),
   start: (mode, skus) => call('start', { mode, skus }),
   repeat: (sku, platform) => call('repeat', { sku, platform }),

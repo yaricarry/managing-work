@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from '
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { suggest } from '../src/ai.mjs';
-import { launchChrome } from '../src/chrome.mjs';
+import { closePlainChrome, launchChrome, openPlainChrome, profilePid, waitClosed } from '../src/chrome.mjs';
 import { platforms } from '../src/config.mjs';
 import { fillForm } from '../src/fill.mjs';
 import { Journal } from '../src/journal.mjs';
@@ -35,16 +35,19 @@ export function claudePath() {
 const clean = (note) => note.split('\n')[0].replace(/\s*(Можно указать|Укажите) (карточку явно|[\w-]+=ID).*$/, '');
 
 export class Engine {
-  constructor({ emit = () => {}, launch = () => launchChrome(chromeProfile), thumb = (b, type) => `data:${type};base64,${b.toString('base64')}`,
+  constructor({ emit = () => {}, launch = () => launchChrome(chromeProfile), plain = (urls) => openPlainChrome(chromeProfile, urls), thumb = (b, type) => `data:${type};base64,${b.toString('base64')}`,
     ask = (q, signal) => suggest(q, { signal, bin: claudePath() }), settings = {} } = {}) {
-    Object.assign(this, { emit, launch, thumb, ask, settings });
+    Object.assign(this, { emit, launch, plain, thumb, ask, settings });
     this.context = null;
-    this.chrome = 'off'; // off | wait | on
+    this.chrome = 'off'; // off | wait | on (им управляет приложение) | free (обычный, для человека)
     this.running = null;
     this.found = new Map(); // sku → { status, id, title, photo, note }
     this.queue = [];
     this.report = [];
     adoptOldJournal();
+    this.watch = setInterval(() => this.look(), 2000);
+    this.watch.unref();
+    this.look();
   }
 
   log(text) {
@@ -65,6 +68,13 @@ export class Engine {
     return { chrome: this.chrome, running: Boolean(this.running) };
   }
 
+  // Обычный Chrome живёт сам по себе: замечаем, что его открыли или закрыли
+  look() {
+    if (this.context || this.chrome === 'wait') return;
+    const now = profilePid(chromeProfile) ? 'free' : 'off';
+    if (now !== this.chrome) this.setChrome(now);
+  }
+
   setChrome(chrome) {
     this.chrome = chrome;
     this.emit('chrome', chrome);
@@ -72,36 +82,52 @@ export class Engine {
 
   async openChrome() {
     if (this.chrome === 'wait') return;
-    if (this.context) return this.showChrome();
+    if (this.context) return;
     this.setChrome('wait');
     try {
+      await closePlainChrome(chromeProfile);
       const context = await this.launch();
       this.context = context;
       context.on('close', () => {
         this.context = null;
         this.running?.abort();
-        this.setChrome('off');
+        if (this.chrome === 'on') this.setChrome('off');
       });
       this.setChrome('on');
       for (const [sku, f] of this.found) if (f.status !== 'ok') this.find(sku);
     } catch (e) {
       this.context = null;
       this.setChrome('off');
+      this.look();
       this.log(`Chrome: ${e.message}`);
       throw new Error(/^[А-Я]/.test(e.message) ? clean(e.message) : 'Рабочий Chrome не открылся. Закройте его, если он уже открыт, и попробуйте ещё раз.');
     }
   }
 
-  async showChrome() {
-    const page = this.context.pages().at(-1) ?? (await this.context.newPage());
-    const cdp = await this.context.newCDPSession(page);
+  // Отпускаем Chrome: закрываем управляемый и открываем тот же профиль обычным.
+  // Пока сайтами пользуется человек, приложение к ним не подключено.
+  async freeChrome(check) {
+    if (this.running) throw new Error('Дождитесь конца работы или остановите её.');
+    if (this.chrome === 'wait' || this.chrome === 'free') return;
+    this.setChrome('wait');
     try {
-      const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget');
-      if (bounds.windowState === 'minimized') await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
-    } finally {
-      await cdp.detach().catch(() => {});
+      await this.context?.close();
+      this.context = null;
+      if (!(await waitClosed(chromeProfile))) throw new Error('Chrome не закрылся. Закройте его через Cmd+Q и повторите.');
+      await this.plain(check === true
+        ? ['https://www.ebay.com/sh/lst/drafts', 'https://www.grailed.com/sell/drafts'] : ['https://my.listperfectly.com']);
+      this.setChrome('free');
+    } catch (e) {
+      this.log(`Обычный Chrome: ${e.message}`);
+      this.setChrome('off');
+      this.look();
+      throw e;
     }
-    await page.bringToFront();
+  }
+
+  // Есть вещи, чьи формы могли остаться открытыми в управляемом Chrome
+  unfinished() {
+    return this.chrome === 'on' && this.report.some((r) => r.mode === 'upload' && ['failed', 'stopped', 'unclear'].includes(r.status));
   }
 
   // Фото вещи по артикулу. Запросы идут по одному, в одной вкладке.
@@ -181,7 +207,7 @@ export class Engine {
 
   async run(mode, skus, options) {
     if (this.running) throw new Error('Работа уже идёт.');
-    if (!this.context) throw new Error('Сначала откройте рабочий Chrome.');
+    if (!this.context) await this.openChrome();
     const control = new AbortController();
     this.running = control;
     this.emit('running', true);
@@ -246,6 +272,7 @@ export class Engine {
   }
 
   async close() {
+    clearInterval(this.watch);
     this.stop();
     await this.context?.close().catch(() => {});
   }

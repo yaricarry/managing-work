@@ -1,6 +1,6 @@
 import { skuPattern } from './args.mjs';
 import { lp, platforms, settings as defaults } from './config.mjs';
-import { assertLoggedIn, findOne, fullText, safeClick, sleep, Uploader } from './uploader.mjs';
+import { assertLoggedIn, challenged, challengeError, findOne, fullText, safeClick, sleep, Uploader } from './uploader.mjs';
 
 // Привязка опубликованных вещей: находим объявление по SKU, берём номер из ссылки
 // и вписываем его в карточку LP, раздел Inventory and Sales → Platform IDs.
@@ -73,6 +73,7 @@ export class Linker {
     await page.goto(p.activeUrl, { waitUntil: 'domcontentloaded' });
     assertLoggedIn(page, p.label);
     const all = new Set(await list());
+    if (!all.size && (await challenged(page))) throw challengeError(p.label);
     for (let i = 0; i < 3 && all.size; i++) {
       const before = all.size;
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -105,6 +106,10 @@ export class Linker {
           await tab.goto(`https://www.grailed.com/listings/${id}`, { waitUntil: 'domcontentloaded' }).catch(() => {});
           // Номер объявления написан внизу страницы: появился — значит, страница загрузилась
           const text = await settled(() => fullText(tab), { quiet: this.s.quiet, timeout: this.s.stepTimeout, ready: (t) => t.includes(id) });
+          if (!text && (await challenged(tab))) {
+            queue.length = 0; // дальше не стучимся
+            throw challengeError(p.label);
+          }
           if (!text) unread++;
           else for (const { sku } of items) if (skuPattern(sku).test(text)) found[sku].push(id);
         }

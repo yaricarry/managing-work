@@ -46,13 +46,23 @@ export function createApp({ auth = touchId, confirm, ...options } = {}) {
   confirm ??= async (message, detail, ok) =>
     (await dialog.showMessageBox(win, { type: 'warning', message, detail, buttons: ['Отмена', ok], defaultId: 0, cancelId: 0 })).response === 1;
 
+  // Обычный Chrome закрываем только с согласия: в нём могут быть несохранённые правки
+  const takeBack = async () => engine.chrome !== 'free' || confirm('Закрыть Chrome, в котором вы работаете?',
+    'Приложение откроет его снова уже для себя. Сначала сохраните в нём свои изменения.', 'Закрыть и продолжить');
+
   const commands = {
     state: () => engine.state(),
-    chrome: () => engine.openChrome(),
+    chrome: async () => { if (await takeBack()) await engine.openChrome(); },
+    free: async (check) => {
+      if (engine.unfinished() && !(await confirm('Открыть обычный Chrome?',
+        'Вкладки с незаконченными вещами закроются. Если там есть что сохранить, сначала сохраните.', 'Открыть'))) return;
+      await engine.freeChrome(check);
+    },
     find: (sku) => engine.find(sku),
     stop: () => engine.stop(),
     start: async (request) => {
       if (engine.running) throw new Error('Работа уже идёт.');
+      if (!(await takeBack())) return;
       await auth(request?.mode === 'link' ? 'привязать объявления к List Perfectly' : 'загрузить черновики');
       return engine.start(request);
     },
@@ -60,6 +70,7 @@ export function createApp({ auth = touchId, confirm, ...options } = {}) {
       const site = engine.canRepeat(request);
       if (!(await confirm(`Загрузить ${request.sku} на ${site} заново?`,
         `Сначала проверьте черновики ${site}. Если черновик этой вещи там уже есть, удалите его, иначе появится дубль.`, 'Загрузить заново'))) return;
+      if (!(await takeBack())) return;
       await auth('загрузить черновик заново');
       return engine.repeat(request);
     },

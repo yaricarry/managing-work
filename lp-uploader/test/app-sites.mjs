@@ -1,17 +1,16 @@
 // Макеты LP, eBay и Grailed для проверки приложения. Настоящие сайты не открываются.
-import { join } from 'node:path';
-import { launchChrome } from '../src/chrome.mjs';
+import { launchChrome, openPlainChrome } from '../src/chrome.mjs';
 
-export const settings = { stepTimeout: 1500, tabTimeout: 3000, fillTimeout: 4000, stableMs: 500, saveTimeout: 2000, searchPause: 150, quiet: 250, formQuiet: 400 };
+const executablePath = process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium';
+const extraArgs = ['--no-sandbox', '--headless=new', '--disable-popup-blocking', '--proxy-server=127.0.0.1:9'];
+export const mockPlain = (profile) => (urls) => openPlainChrome(profile, urls, { executablePath, extraArgs: extraArgs.filter((a) => !a.includes('headless')) });
+export const settings = { challengeMs: 1200, stepTimeout: 1500, tabTimeout: 3000, fillTimeout: 4000, stableMs: 500, saveTimeout: 2000, searchPause: 150, quiet: 250, formQuiet: 400 };
 export const skus = ['A0175', 'A0166', 'A0223'];
 const titles = { A0175: "Men's Stone Island Cream Denim 32", A0166: "Men's Prada Gray Chino Pants 31", A0223: "Men's Denham Cropped Selvedge 32" };
 
-export function mockLaunch(home, hits, mode = {}) {
+export function mockLaunch(profile, hits, mode = {}) {
   return async () => {
-    const context = await launchChrome(join(home, 'profile'), {
-      executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium',
-      extraArgs: ['--no-sandbox', '--headless=new', '--disable-popup-blocking', '--proxy-server=127.0.0.1:9'],
-    });
+    const context = await launchChrome(profile, { executablePath, extraArgs });
     mode.context = context;
     context.request.get = async (url) => ({
       ok: () => true, headers: () => ({ 'content-type': 'image/png' }),
@@ -29,6 +28,7 @@ export function mockLaunch(home, hits, mode = {}) {
         `<button class="market" id="m_${m}" style="width:70px;height:70px;background-image:url(chrome-extension://x/${m}.svg)" onclick="this.classList.toggle('checked')"></button>`).join('')}
         <button onclick="const on=(m)=>document.getElementById('m_'+m).classList.contains('checked');
           if(on('ebay'))window.open('https://www.ebay.com/lstng?s=${sku}');if(on('grailed'))window.open('https://www.grailed.com/drafts/7/edit?s=${sku}')">Crosslist</button></div>`);
+      if (mode.guard && u.hostname.includes('grailed')) return html('<script>window._cf_chl_opt={}</script>Один момент');
       const ebay = u.hostname.includes('ebay');
       if (u.pathname === '/lstng' || u.pathname === '/drafts/7/edit') {
         if (mode.slowForm) await new Promise((r) => setTimeout(r, mode.slowForm));

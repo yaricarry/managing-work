@@ -20,6 +20,11 @@ export function assertLoggedIn(page, name) {
     throw new Error(`${name}: нужен вход или проверка «я не робот». Пройдите её в открытой вкладке сами.`);
 }
 
+// Страница проверки Cloudflare вместо сайта. Проходит её только человек, в обычном Chrome.
+export const challenged = (page) => page.evaluate(() => typeof window._cf_chl_opt !== 'undefined').catch(() => false);
+export const challengeError = (label) =>
+  new Error(`${label} просит проверку «вы не бот». Откройте обычный Chrome, пройдите её сами и повторите.`);
+
 // Текст страницы вместе со значениями полей и вложенными фреймами
 // (описание eBay лежит во фрейме).
 export async function fullText(page) {
@@ -209,11 +214,19 @@ export class Uploader {
     let since = Date.now();
     let state = { page: false, title: '', hasSku: false, photos: 0 };
     let dialog = 0;
+    let guard = 0;
     let condition = '';
     await tab.bringToFront();
     do {
       this.assertNotStopped();
       assertLoggedIn(tab, p.label);
+      if (await challenged(tab)) {
+        guard ||= Date.now();
+        if (Date.now() - guard >= this.s.challengeMs) throw challengeError(p.label);
+        await sleep(500);
+        continue;
+      }
+      guard = 0;
       if (p.conditionDialog && (await conditionOpen(tab))) {
         dialog ||= Date.now();
         // Сначала даём LP закрыть окно самому и дописать описание: состояние указано там

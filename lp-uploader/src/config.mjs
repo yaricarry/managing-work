@@ -8,6 +8,7 @@ export const settings = {
   tabTimeout: 60_000, // ожидание вкладки площадки после Crosslist
   fillTimeout: 180_000, // ожидание, пока LP заполнит форму и загрузит фото
   stableMs: 6_000, // форма не должна меняться столько времени
+  challengeMs: 25_000, // сколько ждать, пока проверка «вы не бот» пройдёт сама
   dialogMs: 5_000, // сколько ждать, пока LP сам закроет окно Item condition
   saveTimeout: 45_000,
   minPhotos: 1,
