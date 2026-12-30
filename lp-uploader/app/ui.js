@@ -34,17 +34,18 @@ function fail(e) {
 
 function picture(sku) {
   const item = items[sku] ?? {};
-  const retry = chrome === 'on' && item.status === 'error';
+  const blank = item.status === 'ok' && !item.photo;
+  const retry = chrome === 'on' && view === 'enter' && (item.status === 'error' || blank);
   const box = el(retry ? 'button' : 'span', 'pic');
   if (item.photo) {
     const img = el('img');
     img.src = item.photo;
     img.alt = item.title ? `Фото: ${item.title}` : `Фото ${sku}`;
     box.append(img);
-  } else if (item.status === 'missing' || item.status === 'error') {
+  } else if (item.status === 'missing' || item.status === 'error' || blank) {
     box.classList.add('none');
     box.textContent = retry ? '↻' : '?';
-    box.title = item.note;
+    box.title = item.note ?? 'Вещь найдена, фото не загрузилось';
     if (retry) {
       box.ariaLabel = `Найти ${sku} ещё раз`;
       box.onclick = () => window.app.find(sku).catch(fail);
@@ -79,6 +80,7 @@ function about() {
   const broken = skus.find((s) => items[s]?.status === 'error');
   if (missing.length) hint(`Нет в каталоге LP: ${missing.join(', ')}. Проверьте артикул`, true);
   else if (broken) hint(`${broken}: ${items[broken].note}`, true);
+  else if (skus.some((s) => items[s]?.status === 'ok' && !items[s].photo)) hint('Вещь найдена, но фото не загрузилось. Нажмите ↻, загрузке это не мешает');
   else hint(skus.length > 5 ? `Вещей: ${skus.length}. Спокойнее грузить по 3–5` : skus.length ? `${things(skus.length)} в партии` : '');
 }
 

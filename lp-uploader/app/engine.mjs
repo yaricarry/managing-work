@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { suggest } from '../src/ai.mjs';
 import { closePlainChrome, launchChrome, openPlainChrome, profilePid, waitClosed } from '../src/chrome.mjs';
-import { platforms } from '../src/config.mjs';
+import { lp, platforms } from '../src/config.mjs';
 import { fillForm } from '../src/fill.mjs';
 import { Journal } from '../src/journal.mjs';
 import { Linker } from '../src/link.mjs';
@@ -30,6 +30,14 @@ export function checkRequest({ mode, skus } = {}) {
 export function claudePath() {
   const dirs = [join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin'];
   return dirs.map((d) => join(d, 'claude')).find((p) => existsSync(p)) ?? 'claude';
+}
+
+// Хранилище не всегда правильно подписывает тип файла, поэтому смотрим на его начало
+function imageType(b) {
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  if (b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'image/png';
+  if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  return '';
 }
 
 const clean = (note) => note.split('\n')[0].replace(/\s*(Можно указать|Укажите) (карточку явно|[\w-]+=ID).*$/, '');
@@ -135,7 +143,7 @@ export class Engine {
   find(sku) {
     checkSku(sku);
     const old = this.found.get(sku);
-    if (old?.status === 'ok') return this.emit('item', { sku, ...old });
+    if (old?.status === 'ok' && (old.photo || this.running)) return this.emit('item', { sku, ...old });
     if (this.queue.includes(sku) || this.finding === sku) return;
     if (this.queue.length >= maxItems) return;
     this.setItem(sku, { status: 'wait' });
@@ -144,7 +152,10 @@ export class Engine {
   }
 
   findNext() {
-    if (this.queue.length && this.context) this.finder ??= this.drain().finally(() => { this.finder = null; });
+    if (this.queue.length && this.context) this.finder ??= this.drain().finally(() => {
+      this.finder = null;
+      if (!this.running) this.findNext(); // артикул могли ввести, пока закрывалась вкладка поиска
+    });
   }
 
   setItem(sku, item) {
@@ -163,7 +174,7 @@ export class Engine {
         this.finding = sku;
         try {
           const { id, title, photo } = await search.findInCatalog(page, sku);
-          this.setItem(sku, { status: 'ok', id, title: title.slice(0, 120), photo: await this.photo(photo).catch(() => '') });
+          this.setItem(sku, { status: 'ok', id, title: title.slice(0, 120), photo: await this.anyPhoto(page, id, photo) });
         } catch (e) {
           this.setItem(sku, { status: e.notFound ? 'missing' : 'error', note: e.notFound ? 'Нет в каталоге LP' : clean(e.message) });
         }
@@ -177,13 +188,38 @@ export class Engine {
     }
   }
 
+  // Фото из строки каталога, а если не вышло, самое крупное из карточки. Без фото вещь всё равно можно загрузить.
+  async anyPhoto(page, id, url) {
+    const attempt = (u) => this.photo(u).catch((e) => {
+      this.log(`Фото карточки ${id}: ${e.message.split('\n')[0]}`);
+      return '';
+    });
+    const first = await attempt(url);
+    if (first) return first;
+    try {
+      await page.goto(lp.viewUrl(id), { waitUntil: 'domcontentloaded' });
+      for (let i = 0; i < 10; i++) {
+        const big = await page.evaluate(() => [...document.images].map((e) => ({ src: e.currentSrc || e.src, size: e.clientWidth * e.clientHeight }))
+          .filter((e) => /^https:/.test(e.src) && e.size > 10_000).sort((a, b) => b.size - a.size)[0]?.src);
+        if (big) return await attempt(big);
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      this.log(`Фото карточки ${id}: в карточке не нашёл`);
+    } catch (e) {
+      this.log(`Фото карточки ${id}: ${e.message.split('\n')[0]}`);
+    }
+    return '';
+  }
+
   async photo(url) {
-    if (!url || new URL(url).protocol !== 'https:') return '';
+    if (!url || new URL(url).protocol !== 'https:') throw new Error('в каталоге нет адреса фото');
     const res = await this.context.request.get(url, { timeout: 15_000, maxRedirects: 3 });
-    const type = res.headers()['content-type']?.split(';')[0];
-    if (!res.ok() || !['image/jpeg', 'image/png', 'image/webp'].includes(type)) return '';
+    if (!res.ok()) throw new Error(`ответ ${res.status()}`);
     const body = await res.body();
-    return body.length > 12_000_000 ? '' : this.thumb(body, type);
+    const type = imageType(body);
+    if (!type) throw new Error(`не картинка: ${res.headers()['content-type']}, ${body.length} байт`);
+    if (body.length > 30_000_000) throw new Error('слишком большой файл');
+    return this.thumb(body, type);
   }
 
   start(request) {

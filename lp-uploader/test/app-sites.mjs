@@ -13,8 +13,8 @@ export function mockLaunch(profile, hits, mode = {}) {
     const context = await launchChrome(profile, { executablePath, extraArgs });
     mode.context = context;
     context.request.get = async (url) => ({
-      ok: () => true, headers: () => ({ 'content-type': 'image/png' }),
-      body: () => mode.image?.(new URL(url).pathname.slice(1)) ?? Buffer.from('png'),
+      ok: () => true, headers: () => ({ 'content-type': mode.type ?? 'image/png' }),
+      body: () => mode.image?.(new URL(url).pathname.slice(1)) ?? Buffer.from('89504e470d0a1a0a00', 'hex'),
     });
     await context.route('**/*', async (route) => {
       const u = new URL(route.request().url());
@@ -23,7 +23,7 @@ export function mockLaunch(profile, hits, mode = {}) {
       const sku = u.searchParams.get('s') ?? skus[u.pathname.match(/\/listings\/view\/(\d)/)?.[1]];
       if (u.pathname === '/listings') return html(`<input class="_myInput_x"><table>${skus.map((s, i) =>
         `<tr><td><img src="https://s3.amazonaws.com/${s}"></td><td><a href="/listings/view/${i}">${titles[s]}</a></td><td>${s}</td></tr>`).join('')}</table>`);
-      if (/^\/listings\/view/.test(u.pathname)) return html(`<p>SKU ${sku}</p><button onclick="d.hidden=false">Crosslist</button>
+      if (/^\/listings\/view/.test(u.pathname)) return html(`<p>SKU ${sku}</p><img src="https://s3.amazonaws.com/icon" width="20" height="20"><img src="https://s3.amazonaws.com/big" width="300" height="400"><button onclick="d.hidden=false">Crosslist</button>
         <div id="d" hidden style="position:fixed;inset:0;background:#fff"><h1>1 Item Selected</h1>${['ebay', 'grailed'].map((m) =>
         `<button class="market" id="m_${m}" style="width:70px;height:70px;background-image:url(chrome-extension://x/${m}.svg)" onclick="this.classList.toggle('checked')"></button>`).join('')}
         <button onclick="const on=(m)=>document.getElementById('m_'+m).classList.contains('checked');

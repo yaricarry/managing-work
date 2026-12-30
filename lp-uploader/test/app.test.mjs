@@ -117,3 +117,38 @@ test('фото ищутся, если артикул ввели при обыч�
   await engine.openChrome();
   await until(() => engine.found.get('A0166').status === 'ok');
 });
+
+test('артикул, введённый в момент закрытия вкладки поиска, не теряется', async () => {
+  await engine.openChrome();
+  const open = mode.context.newPage.bind(mode.context);
+  let late = true;
+  mode.context.newPage = async () => {
+    const page = await open();
+    const close = page.close.bind(page);
+    page.close = async () => { if (late) { late = false; engine.find('A0166'); } await close(); };
+    return page;
+  };
+  engine.find('A0175');
+  await until(() => engine.found.get('A0166')?.status === 'ok');
+});
+
+test('фото: тип по содержимому, запасной путь через карточку, видимая ошибка', async () => {
+  const png = Buffer.from('89504e470d0a1a0a00', 'hex');
+  await engine.openChrome();
+  mode.type = 'binary/octet-stream';
+  mode.image = () => png;
+  engine.find('A0175');
+  await until(() => engine.found.get('A0175')?.status === 'ok');
+  assert.match(engine.found.get('A0175').photo, /^data:image\/png/);
+  mode.image = (name) => (name === 'big' ? png : Buffer.from('<html>'));
+  engine.find('A0166');
+  await until(() => engine.found.get('A0166')?.status === 'ok');
+  assert.match(engine.found.get('A0166').photo, /^data:image\/png/);
+  mode.image = () => Buffer.from('<html>');
+  engine.find('A0223');
+  await until(() => engine.found.get('A0223')?.status === 'ok');
+  assert.equal(engine.found.get('A0223').photo, '');
+  mode.image = () => png;
+  engine.find('A0223'); // нажали «ещё раз»
+  await until(() => engine.found.get('A0223')?.photo);
+});
