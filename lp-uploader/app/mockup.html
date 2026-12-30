@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Заливка — макет</title>
+<style>
+:root{--desk:#d5d9de;--win:#f7f8f9;--field:#fff;--ink:#1b2433;--soft:#5b6678;--line:#dde1e7;--denim:#2a4166;--denim-hi:#35517e;--on:#fff;--tag:#e6ebf3;--thread:#c4402f;--shadow:0 24px 60px rgb(27 36 51/.24),0 0 0 1px rgb(27 36 51/.08)}
+@media(prefers-color-scheme:dark){:root{--desk:#0e1218;--win:#191f29;--field:#222a36;--ink:#eaeef5;--soft:#a0abbd;--line:#303a49;--denim:#a9c0ea;--denim-hi:#c0d2f3;--on:#152036;--tag:#2c3850;--thread:#f0826f;--shadow:0 24px 60px rgb(0 0 0/.5),0 0 0 1px rgb(255 255 255/.08)}}
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;display:grid;place-content:center;justify-items:center;gap:20px;padding:24px 12px;background:var(--desk);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Inter,sans-serif}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid var(--denim);outline-offset:2px}
+.win{width:min(420px,calc(100vw - 24px));height:620px;display:flex;flex-direction:column;background:var(--win);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 20px 14px}
+h1{font-size:17px;font-weight:650;letter-spacing:-.01em}
+.link{font-size:13px;color:var(--soft)}
+main{flex:1;overflow:auto;padding:0 20px 16px}
+label{display:block;font-size:13px;color:var(--soft);margin-bottom:8px}
+.box{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px;min-height:108px;padding:12px;background:var(--field);border:1px solid var(--line);border-radius:12px;cursor:text}
+.box:focus-within{border-color:var(--denim);box-shadow:0 0 0 3px color-mix(in srgb,var(--denim) 16%,transparent)}
+.box input{flex:1;min-width:110px;height:32px;border:0;outline:0;background:none}
+/* Артикул выглядит как бирка: срезанный край и отверстие под нитку */
+.tag{position:relative;display:flex;align-items:center;height:32px;padding:0 4px 0 28px;background:var(--tag);clip-path:polygon(10px 0,100% 0,100% 100%,10px 100%,0 70%,0 30%);border-radius:0 6px 6px 0;font-weight:600;font-variant-numeric:tabular-nums}
+.tag::before{content:"";position:absolute;left:11px;width:7px;height:7px;border-radius:50%;background:var(--field)}
+.tag button{width:28px;height:32px;color:var(--soft);font-weight:400;font-size:17px}
+.tag button:hover{color:var(--ink)}
+.hint{min-height:20px;margin-top:8px;font-size:13px;color:var(--soft)}
+.hint.bad{color:var(--thread)}
+.item{padding:14px 0 15px;border-bottom:1px solid var(--line)}
+.item:last-child{border:0}
+.top{display:flex;gap:12px;align-items:baseline}
+.top b{font-variant-numeric:tabular-nums}
+.top span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:14px}
+.site{display:grid;grid-template-columns:58px 1fr;gap:4px 10px;align-items:center;margin-top:9px;font-size:14px}
+.site em{font-style:normal;color:var(--soft)}
+.site small{grid-column:2;font-size:13px;color:var(--soft)}
+/* Ход работы: шов, который прошивается ниткой */
+.seam{height:2px;background:repeating-linear-gradient(90deg,var(--denim) 0 8px,transparent 8px 13px);grid-column:2;width:0;transition:width .7s ease}
+.site small.warn{color:var(--thread)}
+.sum{margin-bottom:4px;font-size:20px;line-height:1.25;font-weight:650;letter-spacing:-.015em;text-wrap:balance}
+footer{padding:14px 20px 18px;border-top:1px solid var(--line)}
+.row{display:flex;gap:10px}
+.act{flex:1;height:44px;border-radius:11px;font-weight:600;border:1px solid var(--line);background:var(--field)}
+.act:hover{border-color:var(--soft)}
+.main{flex:1.35;background:var(--denim);border-color:transparent;color:var(--on)}
+.main:hover{background:var(--denim-hi);border-color:transparent}
+.act:disabled{opacity:.42;cursor:default}
+.safe{margin-top:12px;font-size:13px;color:var(--soft);text-align:center}
+.demo{font-size:13px;color:var(--soft);text-align:center;max-width:420px}
+.demo button{text-decoration:underline;text-underline-offset:3px;padding:4px 5px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<section class="win" aria-label="Окно приложения">
+  <header><h1>Заливка</h1><button class="link" id="back" hidden>Новая партия</button></header>
+  <main>
+    <div id="enter">
+      <label for="sku">Артикулы</label>
+      <div class="box" id="box"><input id="sku" autocomplete="off" spellcheck="false" placeholder="A0175 A0166"></div>
+      <p class="hint" id="hint" role="status"></p>
+    </div>
+    <div id="work" hidden><p class="sum" id="sum" role="status"></p><div id="list"></div></div>
+  </main>
+  <footer>
+    <div class="row" id="start"><button class="act main" id="up">Загрузить черновики</button><button class="act" id="ln">Привязать к LP</button></div>
+    <div class="row" id="run" hidden><button class="act" id="stop">Остановить</button></div>
+    <div class="row" id="next" hidden><button class="act main" id="ln2">Опубликовано, привязать к LP</button></div>
+    <p class="safe" id="safe"></p>
+  </footer>
+</section>
+<p class="demo">Это макет: вещи и результаты выдуманы, на сайтах ничего не происходит.<br>Показать: <button data-s="enter">ввод</button><button data-s="run">работа</button><button data-s="done">итог</button></p>
+<script>
+const $=(i)=>document.getElementById(i),skus=[];let timers=[],mode='up';
+const names=["Men's Stone Island Cream Denim 32","Men's Prada Gray Chino Pants 31","Men's Denham Cropped Selvedge 32","Vintage Levi's 630 Orange Tab 29/34","Men's Just Cavalli Waxed Denim 31"];
+const plural=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>1&&n%10<5&&(n%100<10||n%100>20)?b:c;
+const hint=(t='',bad)=>{$('hint').textContent=t;$('hint').className='hint'+(bad?' bad':'')};
+function tags(){document.querySelectorAll('.tag').forEach(t=>t.remove());
+  for(const s of skus){const t=document.createElement('span');t.className='tag';t.append(s);const x=document.createElement('button');x.textContent='×';x.ariaLabel='Убрать '+s;x.onclick=()=>{skus.splice(skus.indexOf(s),1);tags();hint();$('sku').focus()};t.append(x);$('sku').before(t)}
+  $('up').disabled=$('ln').disabled=!skus.length;$('sku').placeholder=skus.length?'':'A0175 A0166'}
+function take(text){const bad=[];let twice='';for(const raw of text.split(/[\s,;]+/).filter(Boolean)){const s=raw.toUpperCase();
+    if(!/^[A-Z]{1,3}\d{2,6}$/.test(s))bad.push(raw);else if(skus.includes(s))twice=s;else skus.push(s)}
+  $('sku').value=bad.join(' ');tags();
+  if(bad.length)hint(`Не похоже на артикул: ${bad.join(', ')}. Пример: A0175`,true);else if(twice)hint(`${twice} уже в списке`);
+  else hint(skus.length>5?`Вещей: ${skus.length}. Спокойнее грузить по 3–5`:skus.length?`${skus.length} ${plural(skus.length,'вещь','вещи','вещей')} в партии`:'')}
+$('sku').oninput=(e)=>{if(/[\s,;]$/.test(e.target.value))take(e.target.value);else hint()};
+$('sku').onpaste=(e)=>{e.preventDefault();take($('sku').value+e.clipboardData.getData('text'))};
+$('sku').onkeydown=(e)=>{if(e.key==='Enter'){take(e.target.value)}else if(e.key==='Backspace'&&!e.target.value&&skus.length){skus.pop();tags();hint()}};
+$('box').onclick=(e)=>{if(e.target===$('box'))$('sku').focus()};
+const view=(v)=>{timers.forEach(clearTimeout);timers=[];$('enter').hidden=v!=='enter';$('work').hidden=v==='enter';$('start').hidden=v!=='enter';$('run').hidden=v!=='run';$('back').hidden=v!=='done';$('next').hidden=v!=='done'||mode!=='up';
+  $('safe').textContent=v==='enter'?'Перед запуском спросит Touch ID. Публикуете только вы.':v==='run'?'Не трогайте рабочий Chrome, пока идёт работа':mode==='up'?'Сначала проверьте и опубликуйте черновики сами':'Номера объявлений и плитки площадок стоят в LP'};
+function build(){$('list').replaceChildren(...skus.map((s,i)=>{const d=document.createElement('div');d.className='item';
+  d.innerHTML='<div class="top"><b></b><span></span></div>'+['eBay','Grailed'].map(n=>`<div class="site"><em>${n}</em><span class="st">Ждёт очереди</span><i class="seam"></i><small hidden></small></div>`).join('');
+  d.querySelector('b').textContent=s;d.querySelector('.top span').textContent=names[i%names.length];return d}))}
+function finish(site,i,g){const need=mode==='up'?(g?(i%3===2?'':'Впишите: Country of origin'):'Впишите: Inseam, Vintage'):'';site.querySelector('.st').textContent=mode==='up'?'Черновик сохранён':'Привязано';site.querySelector('.seam').hidden=true;const s=site.querySelector('small');s.textContent=need;s.hidden=!need;s.className=need?'warn':''}
+const end=()=>{view('done');$('sum').textContent=mode==='up'?`Черновики сохранены: ${skus.length} ${plural(skus.length,'вещь','вещи','вещей')}`:'Все вещи привязаны к LP'};
+function run(instant){build();const sites=[...document.querySelectorAll('.site')];
+  if(instant==='done'){sites.forEach((s,k)=>finish(s,k>>1,k%2));return end()}
+  view('run');let t=0;const steps=mode==='up'?['Открываю форму','Смотрю фото и заполняю поля','Сохраняю черновик']:['Ищу объявление','Вписываю номер в LP'];
+  sites.forEach((s,k)=>{steps.forEach((x,j)=>{timers.push(setTimeout(()=>{$('sum').textContent=`${skus[k>>1]}: вещь ${(k>>1)+1} из ${skus.length}`;s.querySelector('.st').textContent=x;s.querySelector('.seam').style.width=((j+1)/steps.length*100)+'%';s.closest('.item').scrollIntoView({block:'nearest'})},t));t+=1100});timers.push(setTimeout(()=>finish(s,k>>1,k%2),t))});timers.push(setTimeout(end,t+200))}
+$('up').onclick=()=>{mode='up';run()};$('ln').onclick=$('ln2').onclick=()=>{mode='ln';run()};
+$('stop').onclick=()=>{view('done');$('next').hidden=true;$('sum').textContent='Остановлено. Сохранённое осталось';document.querySelectorAll('.site').forEach(s=>{if(s.querySelector('.seam').hidden)return;s.querySelector('.seam').hidden=true;s.querySelector('.st').textContent='Не сохранено'});$('safe').textContent='Незаконченные вещи можно запустить снова'};
+$('back').onclick=()=>{skus.length=0;tags();hint();view('enter');$('sku').focus()};
+function show(s){mode='up';if(!skus.length)take('A0175 A0166 A0223');s==='enter'?view('enter'):run(s)}
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>show(b.dataset.s));
+view('enter');tags();if(location.hash)show(location.hash.slice(1));
+</script>
