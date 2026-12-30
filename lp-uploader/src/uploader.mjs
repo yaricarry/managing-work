@@ -1,5 +1,6 @@
 import { forbidden, loginUrl, lp, platforms, settings as defaults } from './config.mjs';
 import { skuPattern } from './args.mjs';
+import { conditionOpen, passCondition } from './condition.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -190,9 +191,23 @@ export class Uploader {
     let last = '';
     let since = Date.now();
     let state = { page: false, title: '', hasSku: false, photos: 0 };
+    let dialog = 0;
+    let condition = '';
     await tab.bringToFront();
     do {
       assertLoggedIn(tab, p.label);
+      if (p.conditionDialog && (await conditionOpen(tab))) {
+        dialog ||= Date.now();
+        // Сначала даём LP закрыть окно самому и дописать описание: состояние указано там
+        if (Date.now() - dialog >= this.s.dialogMs && re.test(await fullText(tab))) {
+          condition = await passCondition(tab);
+          this.log(`${p.label}: закрыл окно Item condition, состояние: ${condition}`);
+        }
+        last = '';
+        await sleep(300);
+        continue;
+      }
+      dialog = 0;
       const text = await fullText(tab);
       const title = await tab
         .locator(p.title).filter({ visible: true }).first()
@@ -205,11 +220,11 @@ export class Uploader {
         last = now;
         since = Date.now();
       } else if (state.page && state.title && state.hasSku && photos >= this.s.minPhotos && Date.now() - since >= this.s.stableMs)
-        return state;
+        return { ...state, condition };
       await sleep(500);
     } while (Date.now() < end);
     throw new Error(
-      `${p.label}: форма не готова (страница: ${state.page ? 'та' : 'не та'}, название: ${state.title ? 'есть' : 'нет'}, SKU: ${state.hasSku ? 'есть' : 'нет'}, фото: ${state.photos}). Не сохраняю, вкладка оставлена.`,
+      `${p.label}: форма не готова (страница: ${state.page ? 'та' : 'не та'}, название: ${state.title ? 'есть' : 'нет'}, SKU: ${state.hasSku ? 'есть' : 'нет'}, фото: ${state.photos}${dialog ? ', открыто окно Item condition' : ''}). Не сохраняю, вкладка оставлена.`,
     );
   }
 
@@ -274,6 +289,11 @@ export class Uploader {
           if (this.fill) {
             ai = `, ${await this.fill(tab, name)}`;
             form = await this.waitForForm(tab, p, sku); // форма цела и после заполнения
+            if (form.condition) {
+              // Окно закрывало форму во время заполнения: проходим поля ещё раз
+              ai = `, ${await this.fill(tab, name)}`;
+              form = await this.waitForForm(tab, p, sku);
+            }
           }
           const empty = p.empty && (await findOne(tab, p.empty.pattern, 0));
           const info = `«${form.title}», фото: ${form.photos}${empty ? `, ${p.empty.note}` : ''}${ai}`;

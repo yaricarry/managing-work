@@ -7,6 +7,7 @@ import { chromium } from 'playwright-core';
 import { parseArgs } from './args.mjs';
 import { platforms, settings } from './config.mjs';
 import { expandFields, listFields } from './fields.mjs';
+import { passCondition } from './condition.mjs';
 import { fillForm } from './fill.mjs';
 import { Linker } from './link.mjs';
 import { readMenus } from './menus.mjs';
@@ -133,7 +134,20 @@ async function main() {
     if (report.some((r) => !['linked', 'already'].includes(r.status))) process.exitCode = 1;
   } else if (cmd === 'fill') {
     // Открытые формы: заполнить пустое и ничего не сохранять
-    for (const { name, tab } of await openForms()) console.log(`${platforms[name].label}: ${await fill(tab, name)}. Черновик не сохранён.`);
+    for (const { name, tab } of await openForms()) {
+      const title = await tab.locator(platforms[name].title).first().inputValue({ timeout: 2000 }).catch(() => '');
+      console.log(`\n${platforms[name].label}: «${title}»`);
+      try {
+        await tab.bringToFront();
+        const condition = platforms[name].conditionDialog ? await passCondition(tab) : '';
+        if (condition) console.log(`Закрыл окно Item condition, состояние: ${condition}`);
+        console.log(`${platforms[name].label}: ${await fill(tab, name)}. Черновик не сохранён.`);
+      } catch (e) {
+        // Сбой в одной вкладке не мешает остальным
+        console.log(`${platforms[name].label}: ${e.message.split('\n')[0]}`);
+        process.exitCode = 1;
+      }
+    }
   } else throw new Error('Команды: chrome, inspect, menus, fields, fill, check, upload, link, status');
 }
 

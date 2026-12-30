@@ -8,6 +8,7 @@ export const settings = {
   tabTimeout: 60_000, // ожидание вкладки площадки после Crosslist
   fillTimeout: 180_000, // ожидание, пока LP заполнит форму и загрузит фото
   stableMs: 6_000, // форма не должна меняться столько времени
+  dialogMs: 5_000, // сколько ждать, пока LP сам закроет окно Item condition
   saveTimeout: 45_000,
   minPhotos: 1,
   // Привязка номеров объявлений (link)
@@ -40,6 +41,7 @@ export const platforms = {
     label: 'eBay',
     hosts: ['ebay.com'],
     icon: 'ebay',
+    conditionDialog: true, // может остаться открытым окно Item condition
     formUrl: /^\/lstng\/?$/,
     title: 'input[name="title"]',
     photos: '[id^="uploader-thumbnails-ux__image"][aria-label^="Edit or view photo"]',
