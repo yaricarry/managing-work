@@ -4,8 +4,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Заливка — макет</title>
 <style>
-:root{--desk:#d5d9de;--win:#f7f8f9;--field:#fff;--ink:#1b2433;--soft:#5b6678;--line:#dde1e7;--denim:#2a4166;--denim-hi:#35517e;--on:#fff;--tag:#e6ebf3;--thread:#c4402f;--shadow:0 24px 60px rgb(27 36 51/.24),0 0 0 1px rgb(27 36 51/.08)}
-@media(prefers-color-scheme:dark){:root{--desk:#0e1218;--win:#191f29;--field:#222a36;--ink:#eaeef5;--soft:#a0abbd;--line:#303a49;--denim:#a9c0ea;--denim-hi:#c0d2f3;--on:#152036;--tag:#2c3850;--thread:#f0826f;--shadow:0 24px 60px rgb(0 0 0/.5),0 0 0 1px rgb(255 255 255/.08)}}
+:root{color-scheme:dark;--desk:#191c23;--win:#252934;--field:#2d323f;--ink:#e9e7ec;--soft:#a9adbd;--line:#3b4150;--denim:#a8bdd8;--denim-hi:#bccde3;--on:#1f2733;--thread:#ebb39f;--shadow:0 24px 60px rgb(0 0 0/.42),0 0 0 1px rgb(255 255 255/.06)}
+/* Приглушённые пастельные цвета бирок */
+.c0{--tag:#435169;--pic:#8fa6c6}.c1{--tag:#43574f;--pic:#94b3a3}.c2{--tag:#634d4b;--pic:#c9a097}.c3{--tag:#544a62;--pic:#ab9dc2}.c4{--tag:#5b5442;--pic:#c4b48c}
 *{box-sizing:border-box;margin:0}
 body{min-height:100vh;display:grid;place-content:center;justify-items:center;gap:20px;padding:24px 12px;background:var(--desk);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Inter,sans-serif}
 button,input{font:inherit;color:inherit}
@@ -17,17 +18,22 @@ h1{font-size:17px;font-weight:650;letter-spacing:-.01em}
 .link{font-size:13px;color:var(--soft)}
 main{flex:1;overflow:auto;padding:0 20px 16px}
 label{display:block;font-size:13px;color:var(--soft);margin-bottom:8px}
-.box{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px;min-height:108px;padding:12px;background:var(--field);border:1px solid var(--line);border-radius:12px;cursor:text}
+.box{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px;min-height:90px;padding:12px;background:var(--field);border:1px solid var(--line);border-radius:12px;cursor:text}
 .box:focus-within{border-color:var(--denim);box-shadow:0 0 0 3px color-mix(in srgb,var(--denim) 16%,transparent)}
 .box input{flex:1;min-width:110px;height:32px;border:0;outline:0;background:none}
 /* Артикул выглядит как бирка: срезанный край и отверстие под нитку */
-.tag{position:relative;display:flex;align-items:center;height:32px;padding:0 4px 0 28px;background:var(--tag);clip-path:polygon(10px 0,100% 0,100% 100%,10px 100%,0 70%,0 30%);border-radius:0 6px 6px 0;font-weight:600;font-variant-numeric:tabular-nums}
-.tag::before{content:"";position:absolute;left:11px;width:7px;height:7px;border-radius:50%;background:var(--field)}
-.tag button{width:28px;height:32px;color:var(--soft);font-weight:400;font-size:17px}
+.tag{position:relative;display:flex;align-items:center;height:64px;padding:0 2px 0 26px;background:var(--tag);clip-path:polygon(14px 0,100% 0,100% 100%,14px 100%,0 72%,0 28%);border-radius:0 8px 8px 0;font-weight:600;font-variant-numeric:tabular-nums}
+.tag::before{content:"";position:absolute;left:10px;width:8px;height:8px;border-radius:50%;background:var(--field)}
+.tag .pic{margin-right:10px}
+.tag button{width:30px;height:64px;color:var(--soft);font-weight:400;font-size:17px}
 .tag button:hover{color:var(--ink)}
+.pic{flex:none;width:40px;height:52px;border-radius:5px;background:color-mix(in srgb,var(--pic) 26%,#e9e6e1);overflow:hidden}
+.pic svg{display:block;width:100%;height:100%;fill:var(--pic);stroke:rgb(30 34 44/.45);stroke-width:1}
+.item{display:grid;grid-template-columns:40px 1fr;gap:0 14px}
+.item>div{min-width:0}
 .hint{min-height:20px;margin-top:8px;font-size:13px;color:var(--soft)}
 .hint.bad{color:var(--thread)}
-.item{padding:14px 0 15px;border-bottom:1px solid var(--line)}
+.item{padding:16px 0;border-bottom:1px solid var(--line)}
 .item:last-child{border:0}
 .top{display:flex;gap:12px;align-items:baseline}
 .top b{font-variant-numeric:tabular-nums}
@@ -69,14 +75,15 @@ footer{padding:14px 20px 18px;border-top:1px solid var(--line)}
     <p class="safe" id="safe"></p>
   </footer>
 </section>
-<p class="demo">Это макет: вещи и результаты выдуманы, на сайтах ничего не происходит.<br>Показать: <button data-s="enter">ввод</button><button data-s="run">работа</button><button data-s="done">итог</button></p>
+<p class="demo">Это макет: вместо фото рисунки, вещи и результаты выдуманы, на сайтах ничего не происходит.<br>Показать: <button data-s="enter">ввод</button><button data-s="run">работа</button><button data-s="done">итог</button></p>
 <script>
 const $=(i)=>document.getElementById(i),skus=[];let timers=[],mode='up';
 const names=["Men's Stone Island Cream Denim 32","Men's Prada Gray Chino Pants 31","Men's Denham Cropped Selvedge 32","Vintage Levi's 630 Orange Tab 29/34","Men's Just Cavalli Waxed Denim 31"];
+const color={};let next=0;const pic=()=>'<svg viewBox="0 0 40 52" aria-hidden="true"><path d="M11 7h18l3 38h-9L20 20l-3 25H8z"/><path d="M11 11h18M20 7v13M12 12q1 5 5 5M28 12q-1 5-5 5" fill="none"/></svg>';
 const plural=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>1&&n%10<5&&(n%100<10||n%100>20)?b:c;
 const hint=(t='',bad)=>{$('hint').textContent=t;$('hint').className='hint'+(bad?' bad':'')};
 function tags(){document.querySelectorAll('.tag').forEach(t=>t.remove());
-  for(const s of skus){const t=document.createElement('span');t.className='tag';t.append(s);const x=document.createElement('button');x.textContent='×';x.ariaLabel='Убрать '+s;x.onclick=()=>{skus.splice(skus.indexOf(s),1);tags();hint();$('sku').focus()};t.append(x);$('sku').before(t)}
+  for(const s of skus){const t=document.createElement('span');color[s]??=next++%5;t.className='tag c'+color[s];t.innerHTML=`<span class="pic">${pic()}</span>`;t.append(s);const x=document.createElement('button');x.textContent='×';x.ariaLabel='Убрать '+s;x.onclick=()=>{skus.splice(skus.indexOf(s),1);tags();hint();$('sku').focus()};t.append(x);$('sku').before(t)}
   $('up').disabled=$('ln').disabled=!skus.length;$('sku').placeholder=skus.length?'':'A0175 A0166'}
 function take(text){const bad=[];let twice='';for(const raw of text.split(/[\s,;]+/).filter(Boolean)){const s=raw.toUpperCase();
     if(!/^[A-Z]{1,3}\d{2,6}$/.test(s))bad.push(raw);else if(skus.includes(s))twice=s;else skus.push(s)}
@@ -89,8 +96,8 @@ $('sku').onkeydown=(e)=>{if(e.key==='Enter'){take(e.target.value)}else if(e.key=
 $('box').onclick=(e)=>{if(e.target===$('box'))$('sku').focus()};
 const view=(v)=>{timers.forEach(clearTimeout);timers=[];$('enter').hidden=v!=='enter';$('work').hidden=v==='enter';$('start').hidden=v!=='enter';$('run').hidden=v!=='run';$('back').hidden=v!=='done';$('next').hidden=v!=='done'||mode!=='up';
   $('safe').textContent=v==='enter'?'Перед запуском спросит Touch ID. Публикуете только вы.':v==='run'?'Не трогайте рабочий Chrome, пока идёт работа':mode==='up'?'Сначала проверьте и опубликуйте черновики сами':'Номера объявлений и плитки площадок стоят в LP'};
-function build(){$('list').replaceChildren(...skus.map((s,i)=>{const d=document.createElement('div');d.className='item';
-  d.innerHTML='<div class="top"><b></b><span></span></div>'+['eBay','Grailed'].map(n=>`<div class="site"><em>${n}</em><span class="st">Ждёт очереди</span><i class="seam"></i><small hidden></small></div>`).join('');
+function build(){$('list').replaceChildren(...skus.map((s,i)=>{const d=document.createElement('div');d.className='item c'+color[s];
+  d.innerHTML=`<span class="pic">${pic()}</span><div>`+'<div class="top"><b></b><span></span></div>'+['eBay','Grailed'].map(n=>`<div class="site"><em>${n}</em><span class="st">Ждёт очереди</span><i class="seam"></i><small hidden></small></div>`).join('')+'</div>';
   d.querySelector('b').textContent=s;d.querySelector('.top span').textContent=names[i%names.length];return d}))}
 function finish(site,i,g){const need=mode==='up'?(g?(i%3===2?'':'Впишите: Country of origin'):'Впишите: Inseam, Vintage'):'';site.querySelector('.st').textContent=mode==='up'?'Черновик сохранён':'Привязано';site.querySelector('.seam').hidden=true;const s=site.querySelector('small');s.textContent=need;s.hidden=!need;s.className=need?'warn':''}
 const end=()=>{view('done');$('sum').textContent=mode==='up'?`Черновики сохранены: ${skus.length} ${plural(skus.length,'вещь','вещи','вещей')}`:'Все вещи привязаны к LP'};
