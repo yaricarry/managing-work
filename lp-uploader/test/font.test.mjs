@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
-import { setDescriptionFont } from '../src/font.mjs';
+import { platforms } from '../src/config.mjs';
+import { fontShown, setDescriptionFont } from '../src/font.mjs';
+import { Uploader } from '../src/uploader.mjs';
 
 let browser;
-before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium' }); });
+before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium', proxy: { server: 'http://127.0.0.1:9' } }); });
 after(() => browser.close());
 
 const text = '<b>Size:</b> 32<br><br>Knee 23 cm / 9.1 in<div><font face="Arial">Item is used</font></div><p style="font-family:Verdana">A0174</p>';
@@ -31,7 +33,11 @@ for (const css of ['', 'body{font-family:Arial}'])
       assert.equal(await tab.title(), '');
       assert.equal(await tab.evaluate(() => window.used), 1);
       assert.doesNotMatch(await tab.frames().at(-1).locator('.se-rte-editor__rich').innerHTML(), /Arial|Verdana/);
-      if (css) assert.equal((await setDescriptionFont(tab)).row.status, 'same');
+      // Шрифт записан в самом тексте и переживёт сохранение; временный стиль убран
+      const root = tab.frameLocator('#f').locator('.se-rte-editor__rich');
+      assert.match(await root.innerHTML(), /Times New Roman/);
+      assert.equal(await root.getAttribute('style'), null);
+      assert.equal((await setDescriptionFont(tab)).row.status, 'same');
     });
 
 test('пустое описание и отсутствие редактора', async () => {
@@ -44,4 +50,42 @@ test('шрифт не меняется: «проверьте», а не «зап
   const r = await setDescriptionFont(tab);
   assert.equal(r.row.status, 'check');
   assert.match(r.debug, /Verdana/);
+});
+
+// Черновик хранит только разметку внутри редактора и открывается в Arial, как на настоящем eBay.
+const site = async (saved, { lose = 0 } = {}) => {
+  const tab = await browser.newPage();
+  const state = { html: saved, saves: 0 };
+  await tab.route('**/*', async (route) => {
+    const u = new URL(route.request().url());
+    const html = (b) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><body>${b}` });
+    if (u.pathname === '/save') {
+      state.saves++;
+      if (state.saves > lose) state.html = route.request().postData();
+      return html('');
+    }
+    if (u.pathname === '/sh/lst/drafts') return html('Nice jeans');
+    if (u.pathname !== '/lstng') return html('');
+    return html(`<input name="title" value="Nice jeans"><button id="uploader-thumbnails-ux__image0" aria-label="Edit or view photo 1">.</button>
+      <h2>DESCRIPTION</h2><iframe id="f" name="se-rte-frame__summary" srcdoc='<style>body{font-family:Arial}</style><div role="textbox" contenteditable="true" class="se-rte-editor__rich">${state.html}</div>'></iframe>
+      <button onclick="fetch('/save',{method:'POST',body:f.contentDocument.querySelector('.se-rte-editor__rich').innerHTML}).then(()=>location='/sh/lst/drafts')">Save for later</button>`);
+  });
+  const up = new Uploader(null, {}, { log: () => {}, settings: { stepTimeout: 2000, fillTimeout: 5000, stableMs: 400, saveTimeout: 2000 } });
+  return { state, note: await up.checkFont(tab, platforms.ebay, 'A0223', 'https://www.ebay.com/lstng?draftId=5&mode=AddItem'), tab };
+};
+test('после сохранения шрифт сбросился: ставит и сохраняет ещё раз', async () => {
+  const { state, note } = await site('Size: 32<br>A0223');
+  assert.equal(note, ', шрифт сохранён');
+  assert.equal(state.saves, 1);
+  assert.match(state.html, /Times New Roman/);
+});
+test('шрифт уже сохранён: второй раз не сохраняет', async () => {
+  const { state, note, tab } = await site('<font face="Times New Roman">Size: 32<br>A0223</font>');
+  assert.equal(note, ', шрифт сохранён');
+  assert.equal(state.saves, 0);
+  assert.equal(await fontShown(tab), true);
+});
+test('сайт теряет шрифт всегда: честно пишет об этом', async () => {
+  const { note } = await site('Size: 32<br>A0223', { lose: 9 });
+  assert.match(note, /поставьте его сами/);
 });

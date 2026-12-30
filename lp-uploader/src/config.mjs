@@ -41,6 +41,7 @@ export const platforms = {
     label: 'eBay',
     hosts: ['ebay.com'],
     icon: 'ebay',
+    checkFont: true, // после сохранения открыть черновик и проверить шрифт описания
     conditionDialog: true, // может остаться открытым окно Item condition
     formUrl: /^\/lstng\/?$/,
     title: 'input[name="title"]',

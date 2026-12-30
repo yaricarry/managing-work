@@ -12,31 +12,36 @@ const read = (editor) => editor.evaluate((root) => {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (!n.data.trim()) continue;
     let font = '';
-    for (let e = n.parentElement; e && !font; e = e === root ? null : e.parentElement) font = e.style.fontFamily || e.getAttribute('face') || '';
+    // Сам редактор не считается: его стиль в объявление не попадает
+    for (let e = n.parentElement; e !== root && !font; e = e.parentElement) font = e.style.fontFamily || e.getAttribute('face') || '';
     fonts.add(first(font));
     shown.add(first(getComputedStyle(n.parentElement).fontFamily));
   }
   return { text: root.innerText.replace(/\s+/g, ' ').trim(), fonts: [...fonts], shown: [...shown] };
 });
 const written = (state) => state.fonts.every((x) => x === descriptionFont.toLowerCase());
-// Если Times и так основной шрифт редактора, браузер не записывает его, а просто убирает остальные
-const ready = (state) => state.shown.every((x) => /^times( new roman)?$/.test(x));
+const findEditor = (tab) => tab.frames().find((f) => f.name() === 'se-rte-frame__summary')?.locator('.se-rte-editor__rich').first();
+
+// Каким шрифтом описание показано на самом деле. Нужно после сохранения, на заново открытом черновике.
+export async function fontShown(tab) {
+  const editor = findEditor(tab);
+  if (!editor || !(await editor.count())) return false;
+  const state = await read(editor);
+  return Boolean(state.text) && state.shown.every((x) => /^times( new roman)?$/.test(x));
+}
 
 export async function setDescriptionFont(tab) {
   const field = 'Шрифт описания';
   const row = (status, value, why) => ({ field, required: false, status, value, why });
-  const frame = tab.frames().find((f) => f.name() === 'se-rte-frame__summary');
-  const editor = frame?.locator('.se-rte-editor__rich').first();
+  const editor = findEditor(tab);
   if (!editor || !(await editor.count())) return { row: row('check', '', 'не нашёл поле описания, выберите шрифт сами') };
   const before = await read(editor);
   if (!before.text) return { row: row('empty', '', 'описание пустое') };
   if (written(before)) return { row: row('same', descriptionFont, 'ваше правило') };
 
-  let applied = false; // без нажатия списка шрифтов на вид текста не полагаемся
   const settled = async () => {
     for (let i = 0; i < 10; i++) {
-      const now = await read(editor);
-      if (written(now) || (applied && ready(now))) return true;
+      if (written(await read(editor))) return true;
       await sleep(200);
     }
     return false;
@@ -67,17 +72,28 @@ export async function setDescriptionFont(tab) {
     e.dispatchEvent(new Event('input', { bubbles: true }));
   }, descriptionFont);
 
+  // Если Times и так основной шрифт редактора, браузер не записывает его в текст, и после сохранения
+  // черновик открывается в Arial. Поэтому на время выбора ставим редактору другой основной шрифт.
+  const style = await editor.evaluate((e) => {
+    const old = e.getAttribute('style');
+    e.style.fontFamily = 'monospace';
+    return old;
+  });
   let ok = false;
-  for (const apply of [viaToolbar, direct]) {
-    await selectAll();
-    applied = await apply().then((x) => x !== false, () => tab.keyboard.press('Escape').then(() => false));
-    if ((ok = await settled())) break;
+  try {
+    for (const apply of [viaToolbar, direct]) {
+      await selectAll();
+      await apply().catch(() => tab.keyboard.press('Escape'));
+      if ((ok = await settled())) break;
+    }
+  } finally {
+    await editor.evaluate((e, old) => (old === null ? e.removeAttribute('style') : e.setAttribute('style', old)), style);
   }
   await editor.evaluate((e) => { getSelection().collapseToEnd(); e.blur(); });
   await sleep(500);
   const after = await read(editor);
   if (after.text !== before.text) return { row: row('check', '', 'текст описания изменился, проверьте его') };
-  if (ok && ready(after)) return { row: row('filled', descriptionFont, 'ваше правило') };
+  if (ok && written(after)) return { row: row('filled', descriptionFont, 'ваше правило') };
   const debug = await editor.evaluate((e) => e.outerHTML.slice(0, 8000));
-  return { row: row('check', after.shown.join(', '), 'шрифт не поменялся, выберите его сами'), debug };
+  return { row: row('check', after.shown.join(', '), 'шрифт не записался в текст, выберите его сами'), debug };
 }

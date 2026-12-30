@@ -6,7 +6,7 @@ import { platforms } from '../src/config.mjs';
 import { Uploader } from '../src/uploader.mjs';
 
 let browser;
-before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium' }); });
+before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium', proxy: { server: 'http://127.0.0.1:9' } }); });
 after(() => browser.close());
 
 const names = ['New with tags', 'New without tags', 'New with imperfections', 'Pre-owned - Excellent', 'Pre-owned - Good', 'Pre-owned - Fair'];

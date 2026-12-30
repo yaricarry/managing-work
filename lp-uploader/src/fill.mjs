@@ -94,7 +94,17 @@ const ebay = {
     // Список прочитан не весь (например, бренды): варианты для ИИ — только примеры, выбираем через поиск
     return total > list.length || !list.length ? { multi, examples: list, debug: html } : { options: list, multi };
   },
+  // Список eBay иногда не успевает ответить на поиск, поэтому при неудаче пробуем ещё раз с начала
   async pick(tab, f, value) {
+    try {
+      return await ebay.pickOnce(tab, f, value);
+    } catch (e) {
+      if (!e.missing) throw e;
+      await tab.waitForTimeout(1000);
+      return ebay.pickOnce(tab, f, value);
+    }
+  },
+  async pickOnce(tab, f, value) {
     const picked = [];
     let debug = '';
     for (const v of f.multi ? value.split(' | ') : [value]) {
@@ -126,7 +136,7 @@ const ebay = {
       await tab.waitForTimeout(200);
     }
     await close(tab, ebay.menu(tab));
-    if (!picked.length) throw Object.assign(new Error(`«${value}» не нашлось в списке сайта`), { debug });
+    if (!picked.length) throw Object.assign(new Error(`«${value}» не нашлось в списке сайта`), { debug, missing: true });
     f.debug = debug;
     return picked.join(' | '); // то, чего на сайте не нашлось, не ждём
   },

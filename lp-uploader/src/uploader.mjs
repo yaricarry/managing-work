@@ -1,6 +1,7 @@
 import { forbidden, loginUrl, lp, platforms, settings as defaults } from './config.mjs';
 import { skuPattern } from './args.mjs';
 import { conditionOpen, passCondition } from './condition.mjs';
+import { fontShown, setDescriptionFont } from './font.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -248,6 +249,25 @@ export class Uploader {
     };
   }
 
+  // Черновик уже сохранён. Открываем его заново и смотрим, остался ли шрифт; если нет, ставим и сохраняем ещё раз.
+  async checkFont(tab, p, sku, url) {
+    try {
+      if (!new URL(url).searchParams.get('draftId')) return ', шрифт проверьте сами: не знаю адрес черновика';
+      for (let last = false; ; last = true) {
+        await tab.goto(url, { waitUntil: 'domcontentloaded' });
+        const form = await this.waitForForm(tab, p, sku);
+        if (await fontShown(tab)) return ', шрифт сохранён';
+        if (last) return ', шрифт после сохранения сбросился, поставьте его сами';
+        const { row } = await setDescriptionFont(tab);
+        if (!['filled', 'same'].includes(row.status)) return `, шрифт проверьте сами: ${row.why}`;
+        const confirmed = await this.save(tab, p, sku, form.title);
+        if (!(await confirmed())) return ', шрифт проверьте сами: повторное сохранение не подтвердилось';
+      }
+    } catch (e) {
+      return `, шрифт проверьте сами: ${e.message.split('\n')[0]}`;
+    }
+  }
+
   // checkOnly: дойти до заполненной формы, но не нажимать сохранение.
   async run(items, { only = Object.keys(platforms), retry = false, again = false, checkOnly = false } = {}) {
     const report = [];
@@ -302,11 +322,12 @@ export class Uploader {
             add(name, 'checked', `${info}. Не сохранено, вкладка открыта`);
             continue;
           }
+          const url = tab.url();
           const confirmed = await this.save(tab, p, sku, form.title);
           this.journal.set(sku, name, 'unclear', info);
           if (await confirmed()) {
             this.journal.set(sku, name, 'saved', info);
-            add(name, 'saved', info);
+            add(name, 'saved', info + (this.fill && p.checkFont ? await this.checkFont(tab, p, sku, url) : ''));
             await tab.close();
           } else add(name, 'unclear', 'сохранение нажато, но подтверждения не вижу. Проверьте черновики вручную');
         } catch (e) {
