@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Заливка — макет</title>
 <style>
-:root{color-scheme:dark;--desk:#191c23;--win:#252934;--field:#2d323f;--ink:#e9e7ec;--soft:#a9adbd;--line:#3b4150;--denim:#a8bdd8;--denim-hi:#bccde3;--on:#1f2733;--thread:#ebb39f;--shadow:0 24px 60px rgb(0 0 0/.42),0 0 0 1px rgb(255 255 255/.06)}
+:root{color-scheme:dark;--desk:#191c23;--win:#252934;--field:#2d323f;--ink:#e9e7ec;--soft:#a9adbd;--line:#3b4150;--denim:#dcdde1;--denim-hi:#f1f1f3;--on:#22252d;--thread:#ebb39f;--shadow:0 24px 60px rgb(0 0 0/.42),0 0 0 1px rgb(255 255 255/.06)}
 /* Приглушённые пастельные цвета бирок */
 .c0{--tag:#435169;--pic:#8fa6c6}.c1{--tag:#43574f;--pic:#94b3a3}.c2{--tag:#634d4b;--pic:#c9a097}.c3{--tag:#544a62;--pic:#ab9dc2}.c4{--tag:#5b5442;--pic:#c4b48c}
 *{box-sizing:border-box;margin:0}
@@ -18,6 +18,17 @@ h1{font-size:17px;font-weight:650;letter-spacing:-.01em}
 .link{font-size:13px;color:var(--soft)}
 main{flex:1;overflow:auto;padding:0 20px 16px}
 label{display:block;font-size:13px;color:var(--soft);margin-bottom:8px}
+.chrome{display:flex;align-items:center;gap:10px;min-height:52px;margin-bottom:18px;padding:8px 8px 8px 14px;border:1px solid var(--line);border-radius:12px;font-size:14px}
+.chrome::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--soft);opacity:.6}
+.chrome.on::before{background:#9cc3a8;opacity:1}
+.chrome span{flex:1}
+.chrome button{height:34px;padding:0 14px;border-radius:8px;background:var(--denim);color:var(--on);font-weight:600}
+.chrome button:hover{background:var(--denim-hi)}
+.chrome button:disabled{opacity:.5;cursor:default}
+.chrome.on button{background:none;color:var(--soft);font-weight:400}
+.chrome.on button:hover{color:var(--ink)}
+.off .tag .pic svg{visibility:hidden}
+.off .tag .pic{background:rgb(255 255 255/.09)}
 .box{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px;min-height:90px;padding:12px;background:var(--field);border:1px solid var(--line);border-radius:12px;cursor:text}
 .box:focus-within{border-color:var(--denim);box-shadow:0 0 0 3px color-mix(in srgb,var(--denim) 16%,transparent)}
 .box input{flex:1;min-width:110px;height:32px;border:0;outline:0;background:none}
@@ -61,7 +72,8 @@ footer{padding:14px 20px 18px;border-top:1px solid var(--line)}
 <section class="win" aria-label="Окно приложения">
   <header><h1>Заливка</h1><button class="link" id="back" hidden>Новая партия</button></header>
   <main>
-    <div id="enter">
+    <div id="enter" class="off">
+      <div class="chrome" id="chrome"><span id="cs" role="status">Рабочий Chrome закрыт</span><button id="cb">Открыть Chrome</button></div>
       <label for="sku">Артикулы</label>
       <div class="box" id="box"><input id="sku" autocomplete="off" spellcheck="false" placeholder="A0175 A0166"></div>
       <p class="hint" id="hint" role="status"></p>
@@ -75,16 +87,19 @@ footer{padding:14px 20px 18px;border-top:1px solid var(--line)}
     <p class="safe" id="safe"></p>
   </footer>
 </section>
-<p class="demo">Это макет: вместо фото рисунки, вещи и результаты выдуманы, на сайтах ничего не происходит.<br>Показать: <button data-s="enter">ввод</button><button data-s="run">работа</button><button data-s="done">итог</button></p>
+<p class="demo">Это макет: вместо фото рисунки, вещи и результаты выдуманы, на сайтах ничего не происходит.<br>Показать: <button data-s="closed">Chrome закрыт</button><button data-s="enter">ввод</button><button data-s="run">работа</button><button data-s="done">итог</button></p>
 <script>
 const $=(i)=>document.getElementById(i),skus=[];let timers=[],mode='up';
 const names=["Men's Stone Island Cream Denim 32","Men's Prada Gray Chino Pants 31","Men's Denham Cropped Selvedge 32","Vintage Levi's 630 Orange Tab 29/34","Men's Just Cavalli Waxed Denim 31"];
 const color={};let next=0;const pic=()=>'<svg viewBox="0 0 40 52" aria-hidden="true"><path d="M11 7h18l3 38h-9L20 20l-3 25H8z"/><path d="M11 11h18M20 7v13M12 12q1 5 5 5M28 12q-1 5-5 5" fill="none"/></svg>';
+let on=false;
+function chrome(state){on=state==='on';$('chrome').className='chrome'+(on?' on':'');$('enter').className=on?'':'off';$('cs').textContent=on?'Рабочий Chrome открыт':state==='wait'?'Открываю рабочий Chrome':'Рабочий Chrome закрыт';$('cb').textContent=on?'Показать окно':'Открыть Chrome';$('cb').disabled=state==='wait';tags();note()}
+const note=()=>{if(!$('enter').hidden)$('safe').textContent=on?'Перед запуском спросит Touch ID. Публикуете только вы.':'Откройте рабочий Chrome, чтобы увидеть фото и начать'};
 const plural=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>1&&n%10<5&&(n%100<10||n%100>20)?b:c;
 const hint=(t='',bad)=>{$('hint').textContent=t;$('hint').className='hint'+(bad?' bad':'')};
 function tags(){document.querySelectorAll('.tag').forEach(t=>t.remove());
   for(const s of skus){const t=document.createElement('span');color[s]??=next++%5;t.className='tag c'+color[s];t.innerHTML=`<span class="pic">${pic()}</span>`;t.append(s);const x=document.createElement('button');x.textContent='×';x.ariaLabel='Убрать '+s;x.onclick=()=>{skus.splice(skus.indexOf(s),1);tags();hint();$('sku').focus()};t.append(x);$('sku').before(t)}
-  $('up').disabled=$('ln').disabled=!skus.length;$('sku').placeholder=skus.length?'':'A0175 A0166'}
+  $('up').disabled=$('ln').disabled=!skus.length||!on;$('sku').placeholder=skus.length?'':'A0175 A0166'}
 function take(text){const bad=[];let twice='';for(const raw of text.split(/[\s,;]+/).filter(Boolean)){const s=raw.toUpperCase();
     if(!/^[A-Z]{1,3}\d{2,6}$/.test(s))bad.push(raw);else if(skus.includes(s))twice=s;else skus.push(s)}
   $('sku').value=bad.join(' ');tags();
@@ -107,8 +122,9 @@ function run(instant){build();const sites=[...document.querySelectorAll('.site')
   sites.forEach((s,k)=>{steps.forEach((x,j)=>{timers.push(setTimeout(()=>{$('sum').textContent=`${skus[k>>1]}: вещь ${(k>>1)+1} из ${skus.length}`;s.querySelector('.st').textContent=x;s.querySelector('.seam').style.width=((j+1)/steps.length*100)+'%';s.closest('.item').scrollIntoView({block:'nearest'})},t));t+=1100});timers.push(setTimeout(()=>finish(s,k>>1,k%2),t))});timers.push(setTimeout(end,t+200))}
 $('up').onclick=()=>{mode='up';run()};$('ln').onclick=$('ln2').onclick=()=>{mode='ln';run()};
 $('stop').onclick=()=>{view('done');$('next').hidden=true;$('sum').textContent='Остановлено. Сохранённое осталось';document.querySelectorAll('.site').forEach(s=>{if(s.querySelector('.seam').hidden)return;s.querySelector('.seam').hidden=true;s.querySelector('.st').textContent='Не сохранено'});$('safe').textContent='Незаконченные вещи можно запустить снова'};
-$('back').onclick=()=>{skus.length=0;tags();hint();view('enter');$('sku').focus()};
-function show(s){mode='up';if(!skus.length)take('A0175 A0166 A0223');s==='enter'?view('enter'):run(s)}
+$('back').onclick=()=>{skus.length=0;tags();hint();view('enter');note();$('sku').focus()};
+function show(s){mode='up';if(!skus.length)take('A0175 A0166 A0223');if(s!=='closed')chrome('on');else chrome('off');s==='enter'||s==='closed'?(view('enter'),note()):run(s)}
 document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>show(b.dataset.s));
-view('enter');tags();if(location.hash)show(location.hash.slice(1));
+$('cb').onclick=()=>{if(on)return;chrome('wait');setTimeout(()=>chrome('on'),900)};
+view('enter');chrome('off');if(location.hash)show(location.hash.slice(1));
 </script>
