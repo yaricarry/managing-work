@@ -15,7 +15,8 @@ const answer = (values, calls = []) => async ({ fields }) => {
   calls.push(fields);
   return fields.map((f) => ({ ...f, value: values[f.name] ?? '', reason: 'тест' }));
 };
-const byField = (r) => Object.fromEntries(r.rows.map((x) => [x.field, `${x.status}:${x.value}`]));
+// Шрифт описания проверяет font.test.mjs
+const byField = (r) => Object.fromEntries(r.rows.filter((x) => x.field !== 'Шрифт описания').map((x) => [x.field, `${x.status}:${x.value}`]));
 
 const ebayPage = `<input name="title" value="Jeans"><div id="req"></div><h3>Additional (optional)</h3><div id="add"></div>
 <button onclick="document.title='PUBLISHED'">List it</button><script>

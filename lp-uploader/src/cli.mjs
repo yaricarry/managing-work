@@ -58,7 +58,7 @@ function saveData(prefix, data) {
 }
 
 const linkText = { linked: 'привязано', already: 'уже было', not_found: 'не найдено', conflict: 'ДРУГОЙ НОМЕР', unclear: 'ПРОВЕРЬТЕ', failed: 'ошибка' };
-const statusText = { filled: 'заполнено', empty: 'пусто', rule: 'пусто по правилу', check: 'ПРОВЕРЬТЕ' };
+const statusText = { filled: 'заполнено', empty: 'пусто', rule: 'пусто по правилу', check: 'ПРОВЕРЬТЕ', same: 'уже стоит' };
 
 async function fill(tab, name) {
   const { rows, error, debug } = await fillForm(tab, name, { label: platforms[name].label, log: console.log });

@@ -1,5 +1,6 @@
 import { suggest } from './ai.mjs';
 import { expandFields, readForm } from './fields.mjs';
+import { setDescriptionFont } from './font.mjs';
 import { fillMeasurements } from './measurements.mjs';
 import { applyRules } from './rules.mjs';
 import { yesNo } from './yesno.mjs';
@@ -313,6 +314,15 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
       for (const r of await fillMeasurements(tab, description)) rows.set(r.field, r);
     } catch (e) {
       error ||= `замеры: ${e.message.split('\n')[0]}`;
+    }
+  }
+  if (name === 'ebay') {
+    try {
+      const font = await setDescriptionFont(tab);
+      rows.set(font.row.field, font.row);
+      debug = font.debug || debug;
+    } catch (e) {
+      error ||= `шрифт описания: ${e.message.split('\n')[0]}`;
     }
   }
   return { rows: [...rows.values()], error, debug };
