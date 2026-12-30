@@ -1,0 +1,252 @@
+// Ядро приложения без окна: рабочий Chrome, фото по артикулам, загрузка и привязка.
+import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { suggest } from '../src/ai.mjs';
+import { launchChrome } from '../src/chrome.mjs';
+import { platforms } from '../src/config.mjs';
+import { fillForm } from '../src/fill.mjs';
+import { Journal } from '../src/journal.mjs';
+import { Linker } from '../src/link.mjs';
+import { adoptOldJournal, chromeProfile, home, journalFile } from '../src/paths.mjs';
+import { inspect, Uploader } from '../src/uploader.mjs';
+
+export const maxItems = 20;
+const skuFormat = /^(?=.*\d)[A-Z0-9][A-Z0-9_-]{1,19}$/;
+
+// Всё, что пришло из окна, проверяем заново: дальше проходят только артикулы и две команды.
+export function checkSku(sku) {
+  if (typeof sku !== 'string' || !skuFormat.test(sku)) throw new Error('Это не похоже на артикул.');
+  return sku;
+}
+export function checkRequest({ mode, skus } = {}) {
+  if (mode !== 'upload' && mode !== 'link') throw new Error('Неизвестная команда.');
+  if (!Array.isArray(skus) || !skus.length) throw new Error('Добавьте хотя бы один артикул.');
+  if (skus.length > maxItems) throw new Error(`За один раз можно не больше ${maxItems} вещей.`);
+  return { mode, skus: [...new Set(skus.map(checkSku))] };
+}
+
+// Программы, запущенные не из терминала, не знают, где лежит Claude Code
+export function claudePath() {
+  const dirs = [join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin'];
+  return dirs.map((d) => join(d, 'claude')).find((p) => existsSync(p)) ?? 'claude';
+}
+
+const clean = (note) => note.split('\n')[0].replace(/\s*(Можно указать|Укажите) (карточку явно|[\w-]+=ID).*$/, '');
+
+export class Engine {
+  constructor({ emit = () => {}, launch = () => launchChrome(chromeProfile), thumb = (b, type) => `data:${type};base64,${b.toString('base64')}`,
+    ask = (q, signal) => suggest(q, { signal, bin: claudePath() }), settings = {} } = {}) {
+    Object.assign(this, { emit, launch, thumb, ask, settings });
+    this.context = null;
+    this.chrome = 'off'; // off | wait | on
+    this.running = null;
+    this.found = new Map(); // sku → { status, id, title, photo, note }
+    this.queue = [];
+    this.report = [];
+    adoptOldJournal();
+  }
+
+  log(text) {
+    const file = join(home, 'log.txt');
+    const big = existsSync(file) && statSync(file).size > 2_000_000;
+    (big ? writeFileSync : appendFileSync)(file, `${new Date().toISOString()} ${text}\n`, { mode: 0o600 });
+  }
+
+  saveReport(prefix, data) {
+    const dir = join(home, 'reports');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, `${prefix}-${Date.now()}.json`);
+    writeFileSync(file, JSON.stringify(data, null, 1), { mode: 0o600 });
+    return file;
+  }
+
+  state() {
+    return { chrome: this.chrome, running: Boolean(this.running) };
+  }
+
+  setChrome(chrome) {
+    this.chrome = chrome;
+    this.emit('chrome', chrome);
+  }
+
+  async openChrome() {
+    if (this.chrome === 'wait') return;
+    if (this.context) return this.showChrome();
+    this.setChrome('wait');
+    try {
+      const context = await this.launch();
+      this.context = context;
+      context.on('close', () => {
+        this.context = null;
+        this.running?.abort();
+        this.setChrome('off');
+      });
+      this.setChrome('on');
+      for (const [sku, f] of this.found) if (f.status !== 'ok') this.find(sku);
+    } catch (e) {
+      this.context = null;
+      this.setChrome('off');
+      this.log(`Chrome: ${e.message}`);
+      throw new Error(/^[А-Я]/.test(e.message) ? clean(e.message) : 'Рабочий Chrome не открылся. Закройте его, если он уже открыт, и попробуйте ещё раз.');
+    }
+  }
+
+  async showChrome() {
+    const page = this.context.pages().at(-1) ?? (await this.context.newPage());
+    const cdp = await this.context.newCDPSession(page);
+    try {
+      const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget');
+      if (bounds.windowState === 'minimized') await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
+    await page.bringToFront();
+  }
+
+  // Фото вещи по артикулу. Запросы идут по одному, в одной вкладке.
+  find(sku) {
+    checkSku(sku);
+    const old = this.found.get(sku);
+    if (old?.status === 'ok') return this.emit('item', { sku, ...old });
+    if (this.queue.includes(sku) || this.finding === sku) return;
+    if (this.queue.length >= maxItems) return;
+    this.setItem(sku, { status: 'wait' });
+    this.queue.push(sku);
+    if (!this.running && this.context) this.finder ??= this.drain().finally(() => { this.finder = null; });
+  }
+
+  setItem(sku, item) {
+    if (this.found.size > 200) this.found.clear();
+    this.found.set(sku, item);
+    this.emit('item', { sku, ...item });
+  }
+
+  async drain() {
+    let page;
+    try {
+      page = await this.context.newPage();
+      const search = new Uploader(this.context, null, { settings: this.settings, log: () => {} });
+      while (this.queue.length && !this.running) {
+        const sku = this.queue.shift();
+        this.finding = sku;
+        try {
+          const { id, title, photo } = await search.findInCatalog(page, sku);
+          this.setItem(sku, { status: 'ok', id, title: title.slice(0, 120), photo: await this.photo(photo).catch(() => '') });
+        } catch (e) {
+          this.setItem(sku, { status: e.notFound ? 'missing' : 'error', note: e.notFound ? 'Нет в каталоге LP' : clean(e.message) });
+        }
+        this.finding = null;
+      }
+    } catch (e) {
+      this.log(`Фото: ${e.message}`);
+    } finally {
+      this.finding = null;
+      await page?.close().catch(() => {});
+    }
+  }
+
+  async photo(url) {
+    if (!url || new URL(url).protocol !== 'https:') return '';
+    const res = await this.context.request.get(url, { timeout: 15_000, maxRedirects: 3 });
+    const type = res.headers()['content-type']?.split(';')[0];
+    if (!res.ok() || !['image/jpeg', 'image/png', 'image/webp'].includes(type)) return '';
+    const body = await res.body();
+    return body.length > 12_000_000 ? '' : this.thumb(body, type);
+  }
+
+  start(request) {
+    const { mode, skus } = checkRequest(request);
+    this.report = [];
+    return this.run(mode, skus, {});
+  }
+
+  // Загрузить заново можно только то, что стоит в последнем отчёте
+  canRepeat({ sku, platform } = {}) {
+    checkSku(sku);
+    if (!Object.hasOwn(platforms, platform)) throw new Error('Неизвестная площадка.');
+    const row = this.report.find((r) => r.mode === 'upload' && r.sku === sku && r.platform === platform);
+    if (!row || row.status === 'saved') throw new Error('Эту вещь повторять не нужно.');
+    return platforms[platform].label;
+  }
+
+  repeat({ sku, platform }) {
+    this.canRepeat({ sku, platform });
+    return this.run('upload', [sku], { only: [platform], again: true });
+  }
+
+  stop() {
+    this.running?.abort();
+  }
+
+  async run(mode, skus, options) {
+    if (this.running) throw new Error('Работа уже идёт.');
+    if (!this.context) throw new Error('Сначала откройте рабочий Chrome.');
+    const control = new AbortController();
+    this.running = control;
+    this.emit('running', true);
+    this.log(`${mode}: ${skus.join(' ')}`);
+    try {
+      await this.finder;
+      const journal = new Journal(journalFile);
+      const needs = {}; // что вписать самому, по площадкам
+      let current = '';
+      const hooks = {
+        settings: this.settings,
+        signal: control.signal,
+        log: (t) => this.log(t),
+        onStep: (sku, names, step) => {
+          current = sku;
+          for (const platform of names) this.emit('step', { sku, platform, step });
+        },
+        onResult: (r) => {
+          const row = { mode, sku: r.sku, platform: r.platform, status: r.status, note: clean(r.note), ...needs[`${r.sku}/${r.platform}`] };
+          if (r.status === 'skipped') row.before = journal.get(r.sku, r.platform)?.status;
+          if (r.status === 'saved') row.note = /шрифт[^,]*сами/.test(r.note) && !row.check?.some((f) => /шрифт/i.test(f)) ? 'Проверьте шрифт описания' : '';
+          this.report = [...this.report.filter((x) => x.sku !== row.sku || x.platform !== row.platform), row];
+          this.emit('result', row);
+        },
+      };
+      const items = skus.map((sku) => ({ sku, id: this.found.get(sku)?.id ?? null }));
+      if (mode === 'link') {
+        const linker = new Linker(this.context, journal, hooks);
+        await linker.run(items);
+        if (linker.debug) this.log(`Отчёт: ${this.saveReport('debug', linker.debug)}`);
+      } else {
+        const fill = async (tab, name) => {
+          const { rows, error, debug } = await fillForm(tab, name, {
+            label: platforms[name].label, log: hooks.log, ask: (q) => this.ask(q, control.signal) });
+          for (const r of rows) hooks.log(`  ${platforms[name].label} · ${r.field}: ${r.status} ${r.value} (${r.why})`);
+          if (debug) this.log(`Отчёт: ${this.saveReport('debug', debug)}`);
+          const own = (r) => r.required || /^vintage$|country/i.test(r.field);
+          needs[`${current}/${name}`] = {
+            need: rows.filter((r) => !r.value && r.status !== 'check' && own(r)).map((r) => r.field),
+            check: rows.filter((r) => r.status === 'check').map((r) => r.field),
+            ai: error && !control.signal.aborted ? clean(error) : '',
+          };
+          return `заполнено полей: ${rows.filter((r) => r.status === 'filled').length}${error ? `, остановился: ${error}` : ''}`;
+        };
+        await new Uploader(this.context, journal, { ...hooks, fill }).run(items, options);
+      }
+    } catch (e) {
+      this.log(`Сбой: ${e.stack}`);
+      throw new Error(this.context ? clean(e.message) : 'Рабочий Chrome закрылся во время работы. Проверьте черновики на площадках.');
+    } finally {
+      this.running = null;
+      this.emit('running', false);
+      if (this.queue.length && this.context) this.finder ??= this.drain().finally(() => { this.finder = null; });
+    }
+  }
+
+  async snapshot() {
+    if (!this.context) throw new Error('Сначала откройте рабочий Chrome.');
+    const pages = await inspect(this.context);
+    if (!pages.length) throw new Error('Нет открытых вкладок LP, eBay или Grailed.');
+    return this.saveReport('inspect', pages);
+  }
+
+  async close() {
+    this.stop();
+    await this.context?.close().catch(() => {});
+  }
+}

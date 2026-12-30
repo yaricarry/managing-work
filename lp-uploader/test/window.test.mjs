@@ -1,0 +1,93 @@
+// Окно целиком: ввод, запуск, итог. На Linux нужен экран: xvfb-run npm test
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { _electron } from 'playwright-core';
+
+const skip = process.platform === 'linux' && !process.env.DISPLAY && 'нет экрана';
+const home = mkdtempSync(join(tmpdir(), 'lp-win-'));
+const shot = async (name) => process.env.LP_SHOTS && win.screenshot({ path: join(process.env.LP_SHOTS, `app-${name}.png`) });
+let app, win;
+const errors = [];
+before(async () => {
+  if (skip) return;
+  app = await _electron.launch({ executablePath: createRequire(import.meta.url)('electron'),
+    args: ['--no-sandbox', join(import.meta.dirname, 'app-main.mjs'), `--user-data-dir=${home}/electron`], env: { ...process.env, LP_HOME: home } });
+  win = await app.firstWindow();
+  win.on('pageerror', (e) => errors.push(e.message));
+  win.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  win.setDefaultTimeout(15_000);
+});
+after(async () => {
+  await app?.close();
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('окно: от ввода артикулов до итога', { skip }, async () => {
+  assert.match(await win.innerText('#cs'), /закрыт/);
+  await win.fill('#sku', 'a0175 ');
+  assert.ok(await win.isDisabled('#up'));
+  await shot('closed');
+  await win.click('#cb');
+  await win.waitForSelector('.chrome.on');
+  await win.fill('#sku', 'A0166 rm -rf A9999 ');
+  assert.match(await win.innerText('#hint'), /Не похоже на артикул: rm, -rf/);
+  await win.fill('#sku', '');
+  await win.waitForSelector('.pic.none');
+  assert.match(await win.innerText('#hint'), /Нет в каталоге LP: A9999/);
+  assert.equal(await win.locator('.tag img').count(), 2);
+  await shot('enter');
+  await win.click('[aria-label="Убрать A9999"]');
+
+  await app.evaluate(() => { globalThis.mode.deny = true; });
+  await win.click('#up');
+  await win.waitForSelector('#error:not([hidden])');
+  assert.match(await win.innerText('#error'), /Touch ID не подтверждён/);
+  assert.equal(await win.locator('.tag').count(), 2);
+  await app.evaluate(() => { globalThis.mode.deny = false; });
+
+  await win.click('#up');
+  await win.waitForSelector('.seam');
+  await win.waitForTimeout(900);
+  await shot('run');
+  await win.waitForSelector('#back:not([hidden])', { timeout: 40_000 });
+  await shot('done');
+  assert.equal(await win.innerText('#sum'), 'Черновики готовы: 2 вещи');
+  assert.ok(await win.isVisible('#ln2'));
+  const { hits, auth } = await app.evaluate(() => ({ hits: globalThis.hits, auth: globalThis.auth }));
+  assert.equal(hits.filter((h) => h.endsWith('/SAVED')).length, 4);
+  assert.ok(!hits.some((h) => h.endsWith('/PUBLISHED')));
+  assert.equal(auth.length, 2);
+});
+
+test('повтор уже загруженной вещи: предупреждение, кнопка, одна площадка', { skip }, async () => {
+  await win.click('#back');
+  await win.fill('#sku', 'A0175 ');
+  await win.click('#up');
+  await win.waitForSelector('.again');
+  await shot('again');
+  await app.evaluate(() => { globalThis.mode.refuse = true; });
+  await win.click('[aria-label="Загрузить A0175 на Grailed заново"]');
+  await win.waitForTimeout(500);
+  assert.equal(await win.locator('.again').count(), 2);
+  await app.evaluate(() => { globalThis.mode.refuse = false; });
+  await win.click('[aria-label="Загрузить A0175 на Grailed заново"]');
+  await win.waitForFunction(() => document.querySelectorAll('.again').length === 1 && !document.querySelector('#back').hidden, null, { timeout: 30_000 });
+  assert.equal((await app.evaluate(() => globalThis.hits)).filter((h) => h.endsWith('/SAVED')).length, 5);
+});
+
+test('окно заперто: нет Node, нет перехода на сайты и лишних команд', { skip }, async () => {
+  assert.deepEqual(await win.evaluate(() => [typeof require, typeof process, Object.keys(window.app).sort().join()]),
+    ['undefined', 'undefined', 'chrome,find,mac,on,repeat,start,state,stop']);
+  const url = win.url();
+  await win.evaluate(() => { location.href = 'https://example.com/'; });
+  await win.waitForTimeout(300);
+  assert.equal(win.url(), url);
+  assert.equal(await win.evaluate(() => window.open('https://example.com/')), null);
+  assert.equal(await win.evaluate(() => fetch('https://example.com/').then(() => 'ok', () => 'нет')), 'нет');
+  await assert.rejects(win.evaluate(() => window.app.start('upload', ['--again'])), /не похоже на артикул/);
+  assert.deepEqual(errors.filter((e) => !/example\.com|Content Security Policy/.test(e)), []);
+});

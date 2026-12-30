@@ -75,12 +75,20 @@ export async function safeClick(found, what) {
 }
 
 export class Uploader {
-  constructor(context, journal, { log = console.log, settings = {}, fill = null } = {}) {
+  constructor(context, journal, { log = console.log, settings = {}, fill = null, signal = null, onStep = () => {}, onResult = () => {} } = {}) {
     this.context = context;
     this.journal = journal;
     this.log = log;
     this.fill = fill; // заполнение пустых полей с ИИ, необязательно
+    this.signal = signal; // остановка человеком
+    this.onStep = onStep; // (sku, площадки, шаг)
+    this.onResult = onResult;
     this.s = { ...defaults, ...settings };
+  }
+
+  // Вызывается только там, где остановиться безопасно: до Crosslist и до нажатия «сохранить»
+  assertNotStopped() {
+    if (this.signal?.aborted) throw Object.assign(new Error('остановлено вами, не сохранено'), { stopped: true });
   }
 
   async openListing(page, { sku, id }) {
@@ -95,25 +103,30 @@ export class Uploader {
       } while (Date.now() < end);
       return false;
     };
-    if (!id) {
-      await page.goto(lp.catalogUrl, { waitUntil: 'domcontentloaded' });
-      assertLoggedIn(page, 'List Perfectly');
-      const box = page.locator(lp.search).filter({ visible: true }).first();
-      await box.fill(sku, { timeout: this.s.stepTimeout }).catch(() => {
-        throw new Error(`Не нашёл поиск в каталоге LP. Укажите карточку явно: ${sku}=ID`);
-      });
-      await box.press('Enter');
-      id = await this.idFromCatalog(page, re, sku);
-    }
+    id ||= (await this.findInCatalog(page, sku)).id;
     if (!(await open(id))) throw new Error(`В карточке LP ${id} нет SKU ${sku}. Ничего не нажато.`);
     return id;
   }
 
+  // Карточка по SKU: номер и адрес главного фото. Ничего не нажимает, кроме поиска.
+  async findInCatalog(page, sku) {
+    await page.goto(lp.catalogUrl, { waitUntil: 'domcontentloaded' });
+    assertLoggedIn(page, 'List Perfectly');
+    const box = page.locator(lp.search).filter({ visible: true }).first();
+    await box.fill(sku, { timeout: this.s.stepTimeout }).catch(() => {
+      assertLoggedIn(page, 'List Perfectly');
+      throw new Error(`Не нашёл поиск в каталоге LP. Укажите карточку явно: ${sku}=ID`);
+    });
+    await box.press('Enter');
+    return this.rowFromCatalog(page, skuPattern(sku), sku);
+  }
+
   // Берём только ту строку каталога, где SKU совпал целиком.
-  async idFromCatalog(page, re, sku) {
+  async rowFromCatalog(page, re, sku) {
     const end = Date.now() + this.s.stepTimeout;
     let prev = '';
     do {
+      this.assertNotStopped();
       await sleep(700);
       const rows = await page.evaluate(() =>
         [...document.querySelectorAll('a[href*="/listings/"]')].map((a) => {
@@ -122,20 +135,21 @@ export class Uploader {
             new Set([...el.querySelectorAll('a[href*="/listings/view/"]')].map((x) => x.pathname)).size <= 1;
           let row = a;
           while (row.parentElement && row.parentElement !== document.body && one(row.parentElement)) row = row.parentElement;
-          return { href: a.href, text: row.innerText };
+          const img = [...row.querySelectorAll('img')].find((i) => /^https:/.test(i.currentSrc || i.src));
+          return { href: a.href, text: row.innerText, photo: img ? img.currentSrc || img.src : '', title: a.innerText.trim() };
         }),
       );
-      const ids = new Set(
-        rows.filter((r) => re.test(r.text)).map((r) => r.href.match(lp.listingHref)?.[1]).filter(Boolean),
-      );
+      const mine = rows.filter((r) => re.test(r.text));
+      const ids = new Set(mine.map((r) => r.href.match(lp.listingHref)?.[1]).filter(Boolean));
       const key = [...ids].join();
       if (key && key === prev) {
         if (ids.size > 1) throw new Error(`SKU ${sku} есть у нескольких карточек LP: ${key}. Укажите ${sku}=ID`);
-        return key;
+        return { id: key, photo: mine.find((r) => r.photo)?.photo ?? '',
+          title: mine.map((r) => r.title).sort((x, y) => y.length - x.length)[0] ?? '' };
       }
       prev = key;
     } while (Date.now() < end);
-    throw new Error(`SKU ${sku} не найден в каталоге LP. Можно указать карточку явно: ${sku}=ID`);
+    throw Object.assign(new Error(`SKU ${sku} не найден в каталоге LP. Можно указать карточку явно: ${sku}=ID`), { notFound: true });
   }
 
   async crosslist(page, names) {
@@ -170,6 +184,7 @@ export class Uploader {
       throw new Error('В окне LP выбрана не одна вещь. Crosslist не подтверждён.');
     if (await page.getByLabel(/mark sold/i).isChecked({ timeout: 1000 }).catch(() => false))
       throw new Error('В окне LP включено Mark Sold. Crosslist не подтверждён.');
+    this.assertNotStopped();
     const ok = await findOne(page, lp.crosslist, this.s.stepTimeout);
     if (!ok) throw new Error('Не нашёл кнопку Crosslist в окне выбора.');
     await safeClick(ok, 'Crosslist в окне выбора');
@@ -178,6 +193,7 @@ export class Uploader {
   async waitForTab(before, p) {
     const end = Date.now() + this.s.tabTimeout;
     do {
+      this.assertNotStopped();
       const tab = this.context.pages().find((x) => !before.has(x) && !x.isClosed() && onHost(x.url(), p.hosts));
       if (tab) return tab;
       await sleep(300);
@@ -196,6 +212,7 @@ export class Uploader {
     let condition = '';
     await tab.bringToFront();
     do {
+      this.assertNotStopped();
       assertLoggedIn(tab, p.label);
       if (p.conditionDialog && (await conditionOpen(tab))) {
         dialog ||= Date.now();
@@ -233,6 +250,7 @@ export class Uploader {
     const button = await findOne(tab, p.save, this.s.stepTimeout);
     if (!button) throw new Error(`${p.label}: не нашёл кнопку сохранения черновика. Вкладка оставлена.`);
     if (!p.formUrl.test(new URL(tab.url()).pathname)) throw new Error(`${p.label}: это не страница черновика. Не сохраняю.`);
+    this.assertNotStopped();
     await safeClick(button, 'сохранить черновик');
     return async () => {
       const end = Date.now() + this.s.saveTimeout;
@@ -275,6 +293,7 @@ export class Uploader {
       const { sku } = item;
       const add = (name, status, note = '') => {
         report.push({ sku, platform: name, status, note });
+        this.onResult(report.at(-1));
         this.log(`${sku} · ${platforms[name].label}: ${status}${note ? ` — ${note}` : ''}`);
       };
       const todo = only.filter((name) => {
@@ -284,17 +303,23 @@ export class Uploader {
         return false;
       });
       if (!todo.length) continue;
+      if (this.signal?.aborted) {
+        for (const name of todo) add(name, 'stopped', 'не начинал');
+        continue;
+      }
+      this.onStep(sku, todo, 'open');
 
       const page = await this.context.newPage();
       const before = new Set(this.context.pages());
       let started = false;
       try {
         await this.openListing(page, item);
+        this.assertNotStopped();
         for (const name of todo) this.journal.set(sku, name, 'started');
         started = true;
         await this.crosslist(page, todo);
       } catch (e) {
-        for (const name of todo) add(name, 'failed', e.message);
+        for (const name of todo) add(name, e.stopped ? 'stopped' : 'failed', e.message);
         // До Crosslist на площадках ничего не создано: вкладку LP можно закрыть, кроме случая входа.
         if (!started && !loginUrl.test(page.url())) await page.close();
         continue;
@@ -302,11 +327,13 @@ export class Uploader {
 
       for (const name of todo) {
         const p = platforms[name];
+        this.onStep(sku, [name], 'form');
         try {
           const tab = await this.waitForTab(before, p);
           let form = await this.waitForForm(tab, p, sku);
           let ai = '';
           if (this.fill) {
+            this.onStep(sku, [name], 'fill');
             ai = `, ${await this.fill(tab, name)}`;
             form = await this.waitForForm(tab, p, sku); // форма цела и после заполнения
             if (form.condition) {
@@ -323,6 +350,7 @@ export class Uploader {
             continue;
           }
           const url = tab.url();
+          this.onStep(sku, [name], 'save');
           const confirmed = await this.save(tab, p, sku, form.title);
           this.journal.set(sku, name, 'unclear', info);
           if (await confirmed()) {
@@ -331,7 +359,7 @@ export class Uploader {
             await tab.close();
           } else add(name, 'unclear', 'сохранение нажато, но подтверждения не вижу. Проверьте черновики вручную');
         } catch (e) {
-          add(name, 'failed', e.message);
+          add(name, e.stopped ? 'stopped' : 'failed', e.message);
         }
       }
     }

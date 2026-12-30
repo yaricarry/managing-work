@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { parseArgs } from './args.mjs';
+import { chromePath } from './chrome.mjs';
 import { platforms, settings } from './config.mjs';
 import { expandFields, listFields } from './fields.mjs';
 import { passCondition } from './condition.mjs';
@@ -13,27 +13,15 @@ import { Linker } from './link.mjs';
 import { readMenus } from './menus.mjs';
 import { applyRules } from './rules.mjs';
 import { Journal } from './journal.mjs';
+import { adoptOldJournal, chromeProfile, journalFile } from './paths.mjs';
 import { inspect, Uploader } from './uploader.mjs';
 
 const dataDir = fileURLToPath(new URL('../data', import.meta.url));
-const journalFile = join(dataDir, 'journal.json');
-
-function chromePath() {
-  const env = process.env;
-  const list = {
-    win32: [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA]
-      .filter(Boolean).map((d) => join(d, 'Google/Chrome/Application/chrome.exe')),
-    darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
-    linux: ['/usr/bin/google-chrome', '/usr/bin/chromium'],
-  }[process.platform] ?? [];
-  const found = [env.CHROME_PATH, ...list].find((p) => p && existsSync(p));
-  if (!found) throw new Error('Не нашёл Chrome. Укажите путь к нему в переменной CHROME_PATH.');
-  return found;
-}
+adoptOldJournal();
 
 async function connect() {
   const browser = await chromium.connectOverCDP(settings.cdpUrl).catch(() => {
-    throw new Error('Рабочий Chrome не запущен. Сначала выполните: npm run chrome');
+    throw new Error('Рабочий Chrome не запущен. Сначала выполните: npm run chrome (если открыто приложение «Заливка», закройте его)');
   });
   return browser.contexts()[0];
 }
@@ -76,7 +64,7 @@ async function main() {
   if (cmd === 'chrome') {
     spawn(chromePath(), [
       `--remote-debugging-port=${new URL(settings.cdpUrl).port}`,
-      `--user-data-dir=${join(homedir(), '.lp-uploader-chrome')}`,
+      `--user-data-dir=${chromeProfile}`,
       '--no-first-run',
       'https://my.listperfectly.com',
     ], { detached: true, stdio: 'ignore' }).unref();

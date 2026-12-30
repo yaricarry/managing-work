@@ -28,12 +28,15 @@ const tileNames = ['SOLD', 'eBay', 'Etsy', 'Poshmark', 'Mercari', 'Amazon', 'Gra
   'Instagram', 'Listing Party', 'Vestiaire', 'Whatnot', 'Vinted', 'Reverb', 'Curtsy'];
 
 export class Linker {
-  constructor(context, journal, { log = console.log, settings = {} } = {}) {
+  constructor(context, journal, { log = console.log, settings = {}, signal = null, onStep = () => {}, onResult = () => {} } = {}) {
     this.context = context;
     this.journal = journal;
     this.log = log;
     this.s = { ...defaults, ...settings };
-    this.uploader = new Uploader(context, journal, { log, settings });
+    this.uploader = new Uploader(context, journal, { log, settings, signal });
+    this.signal = signal;
+    this.onStep = onStep;
+    this.onResult = onResult;
     this.debug = '';
   }
 
@@ -42,6 +45,7 @@ export class Linker {
     const p = platforms.ebay;
     const found = {};
     for (const { sku } of items) {
+      this.uploader.assertNotStopped();
       await page.goto(p.activeUrl, { waitUntil: 'domcontentloaded' });
       assertLoggedIn(page, p.label);
       const box = page.locator(p.activeSearch).filter({ visible: true }).first();
@@ -97,6 +101,7 @@ export class Linker {
       const tab = await this.context.newPage();
       try {
         for (let id = queue.shift(); id; id = queue.shift()) {
+          this.uploader.assertNotStopped();
           await tab.goto(`https://www.grailed.com/listings/${id}`, { waitUntil: 'domcontentloaded' }).catch(() => {});
           // Номер объявления написан внизу страницы: появился — значит, страница загрузилась
           const text = await settled(() => fullText(tab), { quiet: this.s.quiet, timeout: this.s.stepTimeout, ready: (t) => t.includes(id) });
@@ -321,6 +326,7 @@ export class Linker {
     const report = [];
     const ids = {};
     for (const name of only) {
+      for (const { sku } of items) this.onStep(sku, [name], 'search');
       this.log(`${platforms[name].label}: ищу опубликованные вещи…`);
       const tab = await this.context.newPage(); // своя вкладка: сбой одной площадки не мешает другой
       try {
@@ -337,8 +343,14 @@ export class Linker {
         const { sku } = item;
         const add = (name, status, note) => {
           report.push({ sku, platform: name, status, note });
+          this.onResult(report.at(-1));
           this.log(`${sku} · ${platforms[name].label}: ${status} — ${note}`);
         };
+        if (this.signal?.aborted) {
+          for (const name of only) add(name, 'stopped', 'остановлено вами, в LP ничего не вписано');
+          continue;
+        }
+        this.onStep(sku, only, 'write');
         const wanted = {};
         const problem = {};
         for (const name of only) {

@@ -1,0 +1,45 @@
+// Макеты LP, eBay и Grailed для проверки приложения. Настоящие сайты не открываются.
+import { join } from 'node:path';
+import { launchChrome } from '../src/chrome.mjs';
+
+export const settings = { stepTimeout: 1500, tabTimeout: 3000, fillTimeout: 4000, stableMs: 500, saveTimeout: 2000, searchPause: 150, quiet: 250, formQuiet: 400 };
+export const skus = ['A0175', 'A0166', 'A0223'];
+const titles = { A0175: "Men's Stone Island Cream Denim 32", A0166: "Men's Prada Gray Chino Pants 31", A0223: "Men's Denham Cropped Selvedge 32" };
+
+export function mockLaunch(home, hits, mode = {}) {
+  return async () => {
+    const context = await launchChrome(join(home, 'profile'), {
+      executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium',
+      extraArgs: ['--no-sandbox', '--headless=new', '--disable-popup-blocking', '--proxy-server=127.0.0.1:9'],
+    });
+    mode.context = context;
+    context.request.get = async (url) => ({
+      ok: () => true, headers: () => ({ 'content-type': 'image/png' }),
+      body: () => mode.image?.(new URL(url).pathname.slice(1)) ?? Buffer.from('png'),
+    });
+    await context.route('**/*', async (route) => {
+      const u = new URL(route.request().url());
+      const html = (body) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><body>${body}` });
+      hits.push(u.hostname + u.pathname);
+      const sku = u.searchParams.get('s') ?? skus[u.pathname.match(/\/listings\/view\/(\d)/)?.[1]];
+      if (u.pathname === '/listings') return html(`<input class="_myInput_x"><table>${skus.map((s, i) =>
+        `<tr><td><img src="https://s3.amazonaws.com/${s}"></td><td><a href="/listings/view/${i}">${titles[s]}</a></td><td>${s}</td></tr>`).join('')}</table>`);
+      if (/^\/listings\/view/.test(u.pathname)) return html(`<p>SKU ${sku}</p><button onclick="d.hidden=false">Crosslist</button>
+        <div id="d" hidden style="position:fixed;inset:0;background:#fff"><h1>1 Item Selected</h1>${['ebay', 'grailed'].map((m) =>
+        `<button class="market" id="m_${m}" style="width:70px;height:70px;background-image:url(chrome-extension://x/${m}.svg)" onclick="this.classList.toggle('checked')"></button>`).join('')}
+        <button onclick="const on=(m)=>document.getElementById('m_'+m).classList.contains('checked');
+          if(on('ebay'))window.open('https://www.ebay.com/lstng?s=${sku}');if(on('grailed'))window.open('https://www.grailed.com/drafts/7/edit?s=${sku}')">Crosslist</button></div>`);
+      const ebay = u.hostname.includes('ebay');
+      if (u.pathname === '/lstng' || u.pathname === '/drafts/7/edit') {
+        if (mode.slowForm) await new Promise((r) => setTimeout(r, mode.slowForm));
+        return html(`<input name="title" value="${titles[sku]}"><textarea name="description" id="description">${sku}</textarea>
+          ${ebay ? '<button id="uploader-thumbnails-ux__image0" aria-label="Edit or view photo 1">p</button>' : '<button title="Remove Photo">x</button>'}
+          <button onclick="fetch('/PUBLISHED')">${ebay ? 'List it' : 'PUBLISH'}</button>
+          <button onclick="fetch('/SAVED').finally(()=>location='${ebay ? '/sh/lst/drafts' : '/sell/drafts'}?s=${sku}')">${ebay ? 'Save for later' : 'Save edits'}</button>`);
+      }
+      if (/drafts\/?$/.test(u.pathname)) return html(`<p>${titles[sku]}</p>`);
+      return html('');
+    });
+    return context;
+  };
+}

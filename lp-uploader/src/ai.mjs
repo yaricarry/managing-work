@@ -41,7 +41,7 @@ Rules:
 <title>${title}</title>
 <description>${description}</description>`;
 
-function runClaude(input, cwd, { bin = 'claude', model = 'sonnet', timeout = 300_000 } = {}) {
+function runClaude(input, cwd, { bin = 'claude', model = 'sonnet', timeout = 300_000, signal } = {}) {
   const args = ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(schema), '--model', model,
     '--tools', 'Read', '--allowedTools', 'Read', '--permission-mode', 'dontAsk',
     '--restricted', '--strict-mcp-config', '--no-session-persistence'];
@@ -50,14 +50,14 @@ function runClaude(input, cwd, { bin = 'claude', model = 'sonnet', timeout = 300
   delete env.ANTHROPIC_API_KEY;
   delete env.ANTHROPIC_AUTH_TOKEN;
   return new Promise((resolve, reject) => {
-    const p = spawn(bin, args, { cwd, env, timeout });
+    const p = spawn(bin, args, { cwd, env, timeout, signal });
     let out = '';
     let err = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (err += d));
     p.stdin.on('error', () => {});
     p.on('error', (e) =>
-      reject(new Error(e.code === 'ENOENT' ? 'Claude Code не установлен на этом компьютере (команда claude не найдена).' : e.message)));
+      reject(new Error(e.name === 'AbortError' ? 'остановлено вами' : e.code === 'ENOENT' ? 'Claude Code не установлен на этом компьютере (команда claude не найдена).' : e.message)));
     p.on('close', (code) => {
       let r;
       try { r = JSON.parse(out); } catch { /* ниже */ }

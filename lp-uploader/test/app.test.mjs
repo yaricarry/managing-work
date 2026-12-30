@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, afterEach, beforeEach, test } from 'node:test';
+import { mockLaunch, settings } from './app-sites.mjs';
+
+const home = mkdtempSync(join(tmpdir(), 'lp-app-'));
+process.env.LP_HOME = home;
+const { checkRequest, Engine } = await import('../app/engine.mjs');
+let engine, events, hits, mode;
+beforeEach(() => {
+  rmSync(join(home, 'journal.json'), { force: true });
+  events = []; hits = []; mode = {};
+  engine = new Engine({ launch: mockLaunch(home, hits, mode), ask: async () => [], settings, emit: (n, d) => events.push([n, d]) });
+});
+afterEach(() => engine.close());
+after(() => rmSync(home, { recursive: true, force: true }));
+const until = async (f) => { for (let i = 0; i < 100; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail('не дождался'); };
+const results = () => engine.report.map((r) => `${r.sku}/${r.platform}:${r.status}${r.status === 'failed' ? ` ${r.note}` : ''}`);
+const saved = () => hits.filter((h) => h.endsWith('/SAVED')).length;
+
+test('принимает только артикулы и две команды', () => {
+  assert.deepEqual(checkRequest({ mode: 'upload', skus: ['A0175', 'A0175'] }), { mode: 'upload', skus: ['A0175'] });
+  for (const skus of [['--again'], ['A0175=5'], ['a; rm -rf /1'], ['../1'], [], 'A0175', [{}], Array(21).fill('A0175')])
+    assert.throws(() => checkRequest({ mode: 'upload', skus }));
+  assert.throws(() => checkRequest({ mode: 'inspect', skus: ['A0175'] }));
+  assert.throws(() => checkRequest());
+});
+
+test('Chrome запускается без открытого порта; фото находятся по артикулу', async () => {
+  engine.find('A0175');
+  await assert.rejects(engine.start({ mode: 'upload', skus: ['A0175'] }), /откройте рабочий Chrome/);
+  await engine.openChrome();
+  engine.find('A9999');
+  await until(() => engine.found.get('A9999')?.status === 'missing' && engine.found.get('A0175')?.status === 'ok');
+  assert.match(engine.found.get('A0175').photo, /^data:image\/png/);
+  assert.match(engine.found.get('A0175').title, /Stone Island/);
+  const chrome = readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map((d) => { try { return readFileSync(`/proc/${d}/cmdline`, 'utf8'); } catch { return ''; } })
+    .filter((c) => c.includes(home) && !c.includes('--type='));
+  assert.equal(chrome.length, 1);
+  assert.match(chrome[0], /remote-debugging-pipe/);
+  assert.doesNotMatch(chrome[0], /remote-debugging-port|disable-extensions|use-mock-keychain/);
+  await mode.context.close();
+  await until(() => engine.chrome === 'off');
+});
+
+test('загружает, помнит сохранённое, повторяет только по просьбе', async () => {
+  await engine.openChrome();
+  await engine.start({ mode: 'upload', skus: ['A0175'] });
+  assert.deepEqual(results(), ['A0175/ebay:saved', 'A0175/grailed:saved']);
+  assert.ok(!hits.some((h) => h.endsWith('/PUBLISHED')));
+  assert.throws(() => engine.canRepeat({ sku: 'A0175', platform: 'ebay' }), /не нужно/);
+  await engine.start({ mode: 'upload', skus: ['A0175'] });
+  assert.deepEqual(engine.report.map((r) => [r.status, r.before]), [['skipped', 'saved'], ['skipped', 'saved']]);
+  assert.equal(saved(), 2);
+  assert.throws(() => engine.canRepeat({ sku: 'A0166', platform: 'ebay' }));
+  await engine.repeat({ sku: 'A0175', platform: 'ebay' });
+  assert.equal(saved(), 3);
+});
+
+test('«Остановить» не сохраняет незаконченное', async () => {
+  mode.slowForm = 1500;
+  await engine.openChrome();
+  const work = engine.start({ mode: 'upload', skus: ['A0175', 'A0166'] });
+  await assert.rejects(engine.start({ mode: 'upload', skus: ['A0223'] }), /уже идёт/);
+  await until(() => events.some(([n, d]) => n === 'step' && d.step === 'form'));
+  engine.stop();
+  await work;
+  assert.equal(saved(), 0);
+  assert.deepEqual([...new Set(engine.report.map((r) => r.status))], ['stopped']);
+  assert.equal(engine.report.length, 4);
+});
+
+test('привязка сообщает итог по каждой площадке', async () => {
+  await engine.openChrome();
+  await engine.start({ mode: 'link', skus: ['A0175'] });
+  assert.deepEqual(engine.report.map((r) => r.mode), ['link', 'link']);
+  assert.ok(engine.report.every((r) => !['linked', 'already'].includes(r.status)));
+});
