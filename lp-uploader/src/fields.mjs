@@ -1,5 +1,6 @@
 import { platforms } from './config.mjs';
 import { readMeasurements } from './measurements.mjs';
+import { shoeSystem, wrongSystem } from './shoes.mjs';
 import { readYesNo } from './yesno.mjs';
 
 // Часть характеристик eBay спрятана под Show more. Берём только ту кнопку, что стоит
@@ -72,22 +73,26 @@ export async function readForm(tab, name) {
   if (name === 'ebay') {
     const frame = tab.frames().find((f) => f.name() === 'se-rte-frame__summary');
     const description = frame ? await frame.evaluate(() => document.body.innerText) : '';
-    const fields = await tab.evaluate(() => {
+    const all = await tab.evaluate(() => {
       const optional = [...document.querySelectorAll('h3')].find((h) => /additional/i.test(h.innerText));
       return [...document.querySelectorAll('button[name^="attributes."]')]
-        .filter((b) => b.getClientRects().length && !b.innerText.trim())
+        .filter((b) => b.getClientRects().length)
         .map((b) => ({
           name: b.name.slice('attributes.'.length),
+          now: b.innerText.trim(),
           required: Boolean(optional && b.compareDocumentPosition(optional) & Node.DOCUMENT_POSITION_FOLLOWING),
         }));
     });
+    const fields = all.filter((f) => !f.now || wrongSystem(f.name, f.now)).map(({ name, required }) => ({ name, required }));
+    const shoes = all.some((f) => shoeSystem(f.name));
+    const department = all.find((f) => f.name === 'Department')?.now ?? '';
     for (const pair of await readYesNo(tab)) if (!pair.filled) fields.push({ name: pair.name, required: false, kind: 'yesno' });
     const photoUrls = await tab.locator(p.photos).evaluateAll((els) =>
       els.map((e) => {
         const src = getComputedStyle(e).backgroundImage.match(/url\("?(https:[^")]+)/)?.[1] ?? e.querySelector('img')?.src;
         return src?.replace(/\$_\d+\.JPG/i, '$_57.JPG'); // тот же снимок в большом размере
       }).filter(Boolean));
-    return { title, description, fields, photoUrls };
+    return { title, description, fields, photoUrls, shoes, department };
   }
   const description = await tab.locator('textarea[name="description"]').inputValue();
   const empty = await tab.evaluate(() => {

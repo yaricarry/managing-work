@@ -22,12 +22,23 @@ const read = (editor) => editor.evaluate((root) => {
 const written = (state) => state.fonts.every((x) => x === descriptionFont.toLowerCase());
 const findEditor = (tab) => tab.frames().find((f) => f.name() === 'se-rte-frame__summary')?.locator('.se-rte-editor__rich').first();
 
-// Каким шрифтом описание показано на самом деле. Нужно после сохранения, на заново открытом черновике.
+// Записан ли шрифт в самом тексте. Одного вида мало: редактор показывает Times и сам по себе,
+// а в сохранённом черновике и в объявлении текст будет в Arial.
 export async function fontShown(tab) {
   const editor = findEditor(tab);
   if (!editor || !(await editor.count())) return false;
   const state = await read(editor);
-  return Boolean(state.text) && state.shown.every((x) => /^times( new roman)?$/.test(x));
+  return Boolean(state.text) && written(state) && state.shown.every((x) => /^times( new roman)?$/.test(x));
+}
+
+// Разметка описания без текста, для журнала: только теги и шрифты
+export async function fontTrace(tab) {
+  const editor = findEditor(tab);
+  if (!editor || !(await editor.count())) return 'нет редактора';
+  const { fonts, shown } = await read(editor);
+  const tags = await editor.evaluate((root) => [...root.querySelectorAll('*')].slice(0, 12)
+    .map((e) => `${e.tagName.toLowerCase()}[${e.getAttribute('face') ?? ''}|${e.getAttribute('style') ?? ''}]`).join(' '));
+  return `записан: ${fonts.map((x) => x || 'нет').join('/')}; показан: ${shown.join('/')}; ${tags}`;
 }
 
 export async function setDescriptionFont(tab) {
@@ -89,7 +100,13 @@ export async function setDescriptionFont(tab) {
   } finally {
     await editor.evaluate((e, old) => (old === null ? e.removeAttribute('style') : e.setAttribute('style', old)), style);
   }
-  await editor.evaluate((e) => { getSelection().collapseToEnd(); e.blur(); });
+  // Смену шрифта сайт может не заметить, а печать замечает всегда: ставим и стираем пробел в конце,
+  // затем уходим в поле названия, как это делает человек.
+  await editor.evaluate((e) => { e.focus(); getSelection().selectAllChildren(e); getSelection().collapseToEnd(); });
+  await tab.keyboard.press('Space');
+  await tab.keyboard.press('Backspace');
+  await editor.evaluate((e) => e.blur());
+  await tab.locator('input[name="title"]').first().focus({ timeout: 1000 }).catch(() => {});
   await sleep(500);
   const after = await read(editor);
   if (after.text !== before.text) return { row: row('check', '', 'текст описания изменился, проверьте его') };

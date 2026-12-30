@@ -1,7 +1,7 @@
 import { forbidden, loginUrl, lp, platforms, settings as defaults } from './config.mjs';
 import { skuPattern } from './args.mjs';
 import { conditionOpen, passCondition } from './condition.mjs';
-import { fontShown, setDescriptionFont } from './font.mjs';
+import { fontShown, fontTrace, setDescriptionFont } from './font.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -284,11 +284,12 @@ export class Uploader {
   async checkFont(tab, p, sku, url) {
     try {
       if (!new URL(url).searchParams.get('draftId')) return ', шрифт проверьте сами: не знаю адрес черновика';
-      for (let last = false; ; last = true) {
+      for (let n = 1; ; n++) {
         await tab.goto(url, { waitUntil: 'domcontentloaded' });
         const form = await this.waitForForm(tab, p, sku);
         if (await fontShown(tab)) return ', шрифт сохранён';
-        if (last) return ', шрифт после сохранения сбросился, поставьте его сами';
+        this.log(`${sku} · шрифт после сохранения №${n}: ${await fontTrace(tab)}`);
+        if (n > 2) return ', шрифт после сохранения сбросился, поставьте его сами';
         const { row } = await setDescriptionFont(tab);
         if (!['filled', 'same'].includes(row.status)) return `, шрифт проверьте сами: ${row.why}`;
         const confirmed = await this.save(tab, p, sku, form.title);
@@ -364,6 +365,8 @@ export class Uploader {
           }
           const url = tab.url();
           this.onStep(sku, [name], 'save');
+          // LP мог переписать описание, пока ИИ смотрел вещь
+          if (this.fill && p.checkFont && !(await fontShown(tab))) await setDescriptionFont(tab);
           const confirmed = await this.save(tab, p, sku, form.title);
           this.journal.set(sku, name, 'unclear', info);
           if (await confirmed()) {

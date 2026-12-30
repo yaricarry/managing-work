@@ -3,6 +3,7 @@ import { expandFields, readForm } from './fields.mjs';
 import { setDescriptionFont } from './font.mjs';
 import { fillMeasurements } from './measurements.mjs';
 import { applyRules } from './rules.mjs';
+import { prepareSize, settleSize } from './shoes.mjs';
 import { yesNo } from './yesno.mjs';
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -37,6 +38,14 @@ async function close(tab, menu) {
   for (let i = 0; i < 3 && (await menu.count()); i++) {
     await tab.keyboard.press('Escape');
     await until(async () => !(await menu.count()), 700);
+  }
+  // Escape не помог: щёлкаем мимо списка, в поле названия
+  if (await menu.count()) {
+    const title = tab.locator('input[name="title"]').filter({ visible: true }).first();
+    await title.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
+    const box = await title.boundingBox({ timeout: 2000 }).catch(() => null);
+    if (box) await tab.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await until(async () => !(await menu.count()), 2000);
   }
   if (await menu.count()) throw Object.assign(new Error('список не закрылся'), { stop: true });
 }
@@ -315,7 +324,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
     for (let pass = 0; pass < 3; pass++) {
       await expandFields(tab, name);
       const form = await readForm(tab, name);
-      const { ask: allowed, skipped } = applyRules(form.fields, name, form.title);
+      const { ask: allowed, skipped } = applyRules(form.fields, name, form.title, form.shoes);
       for (const f of skipped) done(f, 'rule', '', f.why);
       const fields = [];
       for (const f of allowed.filter((x) => !rows.has(x.name))) {
@@ -326,7 +335,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
           const offer = (list) => list?.filter((o) => !hiddenOptions.test(o) || (/^vintage$/i.test(o) && /\bvintage\b/i.test(form.title)));
           debug = r.debug || debug;
           if (r.manual) done(f, 'empty', '', r.manual);
-          else fields.push({ ...f, multi: r.multi ?? Boolean(f.always), options: offer(r.options), examples: offer(r.examples) });
+          else fields.push(prepareSize({ ...f, multi: r.multi ?? Boolean(f.always), options: offer(r.options), examples: offer(r.examples) }, form));
         } catch (e) {
           if (e.stop) throw e;
           await close(tab, site.menu(tab));
@@ -368,7 +377,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
       const questions = fields.filter((x) => !x.value);
       if (!questions.length) continue;
       log(`${label}: ИИ смотрит вещь (${questions.map((f) => f.name).join(', ')}), это может занять пару минут…`);
-      for (const f of await ask({ ...form, platform: label, fields: questions })) await put(f);
+      for (const f of await ask({ ...form, platform: label, fields: questions })) await put(settleSize(f));
     }
   } catch (e) {
     error = e.message.split('\n')[0];

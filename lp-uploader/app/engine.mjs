@@ -274,7 +274,7 @@ export class Engine {
         onResult: (r) => {
           const row = { mode, sku: r.sku, platform: r.platform, status: r.status, note: clean(r.note), ...needs[`${r.sku}/${r.platform}`] };
           if (r.status === 'skipped') row.before = journal.get(r.sku, r.platform)?.status;
-          if (r.status === 'saved') row.note = /шрифт[^,]*сами/.test(r.note) && !row.check?.some((f) => /шрифт/i.test(f)) ? 'Проверьте шрифт описания' : '';
+          if (r.status === 'saved') row.note = /шрифт.*сами/.test(r.note) && !row.check?.some((f) => /шрифт/i.test(f)) ? 'Проверьте шрифт описания' : '';
           this.report = [...this.report.filter((x) => x.sku !== row.sku || x.platform !== row.platform), row];
           this.emit('result', row);
         },

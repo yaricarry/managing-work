@@ -237,3 +237,35 @@ test('eBay Country of Origin: страны нет — пусто и подроб
   assert.ok(r.debug.trace.length > 4);
   assert.match(r.debug.html, /Italy/);
 });
+
+// Обувь: LP вписал EU 36 в US Shoe Size, остальные размеры и материалы пустые
+const shoePage = `<input name="title" value="Women's ASH Limited Gray Metallic Triple Strap Sneakers Size EU 36"><div id="a"></div><script>
+const n=(a,b)=>Array.from({length:(b-a)*2+1},(_,i)=>String(a+i/2));
+const F={'US Shoe Size':n(4,13),'UK Shoe Size':n(2,11),'EU Shoe Size':n(34,44),Department:['Women'],'Insole Material':['Leather','Textile'],'Outsole Material':['Rubber'],'Lining Material':['Leather'],'Upper Material':['Leather'],'Fabric Type':['Canvas']};
+const val={'US Shoe Size':'EU 36',Department:'Women'};let pop;const shut=()=>{pop?.remove();pop=null};
+for(const f in F){const b=document.createElement('button');b.name='attributes.'+f;b.textContent=val[f]??'';b.style='display:block;width:200px;height:20px';a.append(b);
+ b.onclick=()=>{if(pop)return shut();pop=document.createElement('div');pop.className='fake-menu-button__menu';b.after(pop);
+  pop.innerHTML='<span name="options-x">'+F[f].map(x=>'<div role="menuitemradio">'+x+'</div>').join('')+'</span>';
+  pop.querySelectorAll('[role]').forEach(e=>e.onclick=()=>{b.textContent=e.textContent;shut()})}}
+addEventListener('keydown',e=>e.key==='Escape'&&shut());</script>`;
+
+test('eBay обувь: размеры во всех системах, материалы по фото', async () => {
+  const tab = await browser.newPage();
+  await tab.setContent(shoePage);
+  const calls = [];
+  const r = await fillForm(tab, 'ebay', { ask: answer({ 'US Shoe Size': '5.5', 'UK Shoe Size': '11', 'Insole Material': 'Leather',
+    'Outsole Material': 'Rubber', 'Lining Material': 'Leather', 'Upper Material': 'Leather' }, calls) });
+  assert.equal(r.error, '');
+  assert.deepEqual(byField(r), { 'EU Shoe Size': 'filled:36', 'US Shoe Size': 'filled:5.5', 'UK Shoe Size': 'filled:3', // 11 — явная ошибка ИИ
+    'Insole Material': 'filled:Leather', 'Outsole Material': 'filled:Rubber', 'Lining Material': 'filled:Leather',
+    'Upper Material': 'filled:Leather', 'Fabric Type': 'rule:' });
+  assert.ok(!calls[0].some((f) => f.name === 'EU Shoe Size'));
+});
+
+test('список не закрывается по Escape: щелчок мимо закрывает', async () => {
+  const tab = await browser.newPage();
+  await tab.setContent(grailedPage.replace("addEventListener('keydown',e=>e.key==='Escape'&&shut())", "addEventListener('mousedown',e=>e.target.name==='title'&&shut())"));
+  const r = await fillForm(tab, 'grailed', { ask: answer({ Style: 'Basics' }) });
+  assert.equal(r.error, '');
+  assert.equal(byField(r).Style, 'filled:Basics');
+});

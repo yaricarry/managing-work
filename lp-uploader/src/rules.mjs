@@ -34,7 +34,13 @@ export const skipRules = [
 // Для eBay список составлен по пометкам пользователя на форме Jeans 30.12.2026.
 const fromLabel = 'Look closely at every label and tag photo.';
 const closest = 'Always answer: judge by the photos and choose the closest option.';
+// shoes — указание действует только на форме обуви.
+const shoePart = (part) => `Judge the ${part} by the photos. The title, description, labels and the material symbols stamped inside the shoe come first; otherwise choose the closest option for what is clearly visible. Leave it empty only when no photo shows the ${part}.`;
 export const hints = [
+  { platforms: ['ebay'], shoes: true, fields: /^upper material$/i, hint: shoePart('upper') },
+  { platforms: ['ebay'], shoes: true, fields: /^insole material$/i, hint: shoePart('insole') },
+  { platforms: ['ebay'], shoes: true, fields: /^outsole material$/i, hint: shoePart('outsole') },
+  { platforms: ['ebay'], shoes: true, fields: /^lining material$/i, hint: shoePart('inner lining') },
   {
     platforms: ['grailed', 'ebay'],
     fields: /^country of origin$/i,
@@ -42,7 +48,7 @@ export const hints = [
   },
   {
     platforms: ['ebay'],
-    fields: /^material$/i,
+    fields: /^(exterior )?material$/i,
     hint: `${fromLabel} Answer only from a readable composition label or from the title or description. Never guess fibres from how the fabric looks.`,
   },
   {
@@ -83,11 +89,11 @@ export const hints = [
 
 // Обязательные для публикации поля подчиняются тем же правилам.
 // Пропущенные видны в отчёте с пометкой «нужно».
-export function applyRules(fields, platform, title = '') {
+export function applyRules(fields, platform, title = '', shoes = false) {
   const ask = [];
   const skipped = [];
   for (const f of fields) {
-    const special = hints.find((h) => h.platforms.includes(platform) && h.fields.test(f.name));
+    const special = hints.find((h) => h.platforms.includes(platform) && (!h.shoes || shoes) && h.fields.test(f.name));
     if (special?.titleWord && !special.titleWord.test(title)) {
       skipped.push({ ...f, required: true, why: special.otherwise });
       continue;

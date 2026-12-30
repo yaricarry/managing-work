@@ -152,3 +152,16 @@ test('фото: тип по содержимому, запасной путь ч
   engine.find('A0223'); // нажали «ещё раз»
   await until(() => engine.found.get('A0223')?.photo);
 });
+
+test('предупреждение о сброшенном шрифте доходит до окна', async () => {
+  const { Uploader } = await import('../src/uploader.mjs');
+  const old = Uploader.prototype.checkFont;
+  Uploader.prototype.checkFont = async () => ', шрифт после сохранения сбросился, поставьте его сами';
+  try {
+    await engine.openChrome();
+    await engine.start({ mode: 'upload', skus: ['A0175'] });
+    const row = engine.report.find((r) => r.platform === 'ebay');
+    assert.equal(row.status, 'saved');
+    assert.ok(/шрифт/i.test(`${row.note} ${row.check}`));
+  } finally { Uploader.prototype.checkFont = old; }
+});
