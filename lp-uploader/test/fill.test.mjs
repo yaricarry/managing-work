@@ -214,3 +214,26 @@ for (const [how, broken] of [['стирает варианты', "pop.querySelec
     assert.equal(calls[0][0].options, undefined);
     assert.equal(calls[0][0].examples.length, 50);
   });
+
+// Список стран на настоящем eBay закрывался сам, пока скрипт его читал.
+for (const [how, code] of [['закрывается сам при первых открытиях', 'if(++opened<3)setTimeout(shut,250)'], ['закрывается при прокрутке', "pop.querySelector('.s').onscroll=shut"], ['работает спокойно', '']])
+  test(`eBay Country of Origin: список ${how}`, async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(`<input name="title" value="J"><button name="attributes.Country of Origin" style="width:99px;height:20px"></button><script>
+    let pop,opened=0;const b=document.querySelector('button'),all=Array.from({length:200},(_,i)=>'C'+i).concat('Romania');const shut=()=>{pop?.remove();pop=null};
+    b.onclick=()=>{if(pop)return shut();pop=document.createElement('div');pop.className='fake-menu-button__menu';b.after(pop);
+     pop.innerHTML='<input name="search-box-x"><div class="s" style="height:90px;overflow:auto"></div>';const q=pop.querySelector('input');
+     const draw=()=>{pop.querySelector('.s').innerHTML='<span name="options-x">'+all.filter(x=>x.toLowerCase().includes(q.value.toLowerCase())).slice(0,50).map(x=>'<div role="menuitemradio">'+x+'</div>').join('')+'</span>';
+      pop.querySelectorAll('[role]').forEach(e=>e.onclick=()=>{b.textContent=e.textContent;shut()})};q.oninput=draw;draw();${code}};
+    addEventListener('keydown',e=>e.key==='Escape'&&shut());</script>`);
+    assert.deepEqual(byField(await fillForm(tab, 'ebay', { ask: answer({ 'Country of Origin': 'Romania' }) })), { 'Country of Origin': 'filled:Romania' });
+  });
+test('eBay Country of Origin: страны нет — пусто и подробный журнал', async () => {
+  const tab = await browser.newPage();
+  await tab.setContent(`<input name="title" value="J"><button name="attributes.Country of Origin" style="width:99px;height:20px" onclick="m.hidden=!m.hidden"></button>
+    <div id="m" class="fake-menu-button__menu" hidden><input name="search-box-x"><span name="options-x"><div role="menuitemradio">Italy</div></span></div><script>addEventListener('keydown',e=>{if(e.key==='Escape')m.hidden=true})</script>`);
+  const r = await fillForm(tab, 'ebay', { ask: answer({ 'Country of Origin': 'Romania' }) });
+  assert.deepEqual(byField(r), { 'Country of Origin': 'empty:' });
+  assert.ok(r.debug.trace.length > 4);
+  assert.match(r.debug.html, /Italy/);
+});

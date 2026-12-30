@@ -19,7 +19,8 @@ export async function expandFields(tab, name) {
     });
     const button = more.asElement();
     if (!button) return;
-    await button.click({ timeout: 5000 });
+    // Кнопку может закрывать плашка сайта: Show more только раскрывает поля, поэтому нажимаем и напрямую
+    await button.click({ timeout: 5000 }).catch(() => button.evaluate((b) => b.click()));
     for (let t = 0; t < 20 && (await attrs.count()) <= before; t++) await tab.waitForTimeout(150);
     if ((await attrs.count()) <= before) return;
   }

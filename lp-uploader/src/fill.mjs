@@ -46,7 +46,8 @@ const countries = [['Turkey', 'Türkiye', 'Turkiye'], ['United States', 'USA', '
   ['United Kingdom', 'UK', 'Great Britain', 'England'], ['Czech Republic', 'Czechia'], ['South Korea', 'Korea', 'Korea, Republic of'],
   ['Vietnam', 'Viet Nam'], ['Macau', 'Macao'], ['North Macedonia', 'Macedonia']];
 
-const aliases = (field, value) => (/^country of origin$/i.test(field)
+const isCountry = (field) => /^country of origin$/i.test(field);
+const aliases = (field, value) => (isCountry(field)
   ? [value, ...(countries.find((c) => c.some((x) => same(x, value))) ?? []).filter((x) => !same(x, value))] : [value]);
 
 const ebay = {
@@ -79,11 +80,22 @@ const ebay = {
     return [...seen];
   },
   async options(tab, field) {
+    // Страну ИИ читает с бирки, список ему не нужен: сразу ищем её через поиск
+    if (isCountry(field)) return {};
+    try {
+      return await ebay.optionsOnce(tab, field);
+    } catch (e) {
+      if (e.stop) throw e;
+      await close(tab, ebay.menu(tab)); // список закрылся сам, пока мы его читали
+      return ebay.optionsOnce(tab, field);
+    }
+  },
+  async optionsOnce(tab, field) {
     await ebay.open(tab, field);
     const menu = ebay.menu(tab);
     await until(() => ebay.items(tab).count(), 4000);
     const role = await ebay.items(tab).first().getAttribute('role', { timeout: 500 }).catch(() => '');
-    const total = Number((await menu.textContent()).match(/total (\d+) options/)?.[1] ?? 0);
+    const total = Number((await menu.textContent({ timeout: 2000 })).match(/total (\d+) options/)?.[1] ?? 0);
     const toggles = await menu.locator('.toggle-button').count();
     const search = await menu.locator('input[name^="search-box"]').count();
     const html = role ? '' : await menu.first().evaluate((e) => e.outerHTML.slice(0, 20000));
@@ -94,8 +106,53 @@ const ebay = {
     // Список прочитан не весь (например, бренды): варианты для ИИ — только примеры, выбираем через поиск
     return total > list.length || !list.length ? { multi, examples: list, debug: html } : { options: list, multi };
   },
+  // Список стран eBay закрывается сам посреди работы. Открываем, сразу ищем, при неудаче начинаем заново.
+  async pickCountry(tab, f, value) {
+    const names = aliases(f.name, value);
+    const trace = [];
+    const menu = ebay.menu(tab);
+    const items = menu.locator('[role^="menuitem"], [role="option"]');
+    const note = async (step) => trace.push({ step, at: Date.now(), menus: await menu.count(), texts: (await optionTexts(items)).slice(0, 8),
+      search: await menu.locator('input').first().inputValue({ timeout: 200 }).catch(() => null),
+      button: await ebay.button(tab, f.name).evaluate((b) => b.outerHTML.slice(0, 600), null, { timeout: 500 }).catch(() => null) });
+    const chosen = async () => {
+      const text = (await ebay.button(tab, f.name).innerText({ timeout: 2000 })).trim();
+      return names.find((n) => same(text, n));
+    };
+    let html = '';
+    for (let i = 0; i < 4; i++) {
+      const name = names[i % names.length];
+      try {
+        if (!(await menu.count())) await ebay.open(tab, f.name);
+        await note('открыт');
+        html = await menu.first().evaluate((e) => e.outerHTML.slice(0, 20000), null, { timeout: 1000 }).catch(() => html);
+        const search = menu.locator('input[name^="search-box"], input[type="text"], input:not([type])').first();
+        // Разные способы ввода: сайт мог не заметить один из них
+        if (i % 2) await search.fill(name, { timeout: 2000 });
+        else {
+          await search.fill('', { timeout: 2000 });
+          await search.pressSequentially(name, { delay: 60, timeout: 5000 });
+        }
+        await note('поиск');
+        for (const n of names) if (await clickOption(items, n, n === name ? 4000 : 0)) break;
+        await note('после выбора');
+        if (await until(chosen, 2000)) break;
+      } catch (e) {
+        trace.push({ step: 'сбой', error: e.message.split('\n')[0] });
+        await note('после сбоя').catch(() => {});
+      }
+      if (await chosen()) break;
+      await close(tab, menu);
+      await tab.waitForTimeout(700);
+    }
+    await close(tab, menu);
+    const hit = await chosen();
+    if (!hit) throw Object.assign(new Error(`«${value}» не выбралось в списке сайта`), { debug: { field: f.name, value, trace, html } });
+    return hit;
+  },
   // Список eBay иногда не успевает ответить на поиск, поэтому при неудаче пробуем ещё раз с начала
   async pick(tab, f, value) {
+    if (isCountry(f.name)) return ebay.pickCountry(tab, f, value);
     try {
       return await ebay.pickOnce(tab, f, value);
     } catch (e) {
