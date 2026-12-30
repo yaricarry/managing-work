@@ -104,3 +104,16 @@ test('проверка «вы не бот» на Grailed: понятная ош�
   await engine.start({ mode: 'link', skus: ['A0175'] });
   assert.match(engine.report.find((r) => r.platform === 'grailed').note, /вы не бот/);
 });
+
+test('фото ищутся, если артикул ввели при обычном или закрытом Chrome', async () => {
+  engine.find('A0175');
+  await engine.start({ mode: 'link', skus: ['A0175'] });
+  assert.equal(engine.found.get('A0175').status, 'ok');
+  assert.ok(events.findIndex(([n, d]) => n === 'item' && d.photo) < events.findIndex(([n]) => n === 'step'));
+  await mode.context.close();
+  await until(() => engine.chrome === 'off');
+  engine.find('A0166');
+  assert.equal(engine.found.get('A0166').status, 'wait');
+  await engine.openChrome();
+  await until(() => engine.found.get('A0166').status === 'ok');
+});

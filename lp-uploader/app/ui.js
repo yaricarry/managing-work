@@ -149,6 +149,7 @@ function drawSite(box, row, step) {
 function drawList() {
   $('list').replaceChildren(...batch.map((sku) => {
     const item = el('div', `item c${(color[sku] ??= nextColor++ % 5)}`);
+    item.dataset.sku = sku;
     const body = el('div');
     const top = el('div', 'top');
     top.append(el('b', '', sku), el('span', '', items[sku]?.title ?? ''));
@@ -242,6 +243,11 @@ window.app.on((name, data) => {
     if (view === 'enter') {
       drawTags();
       if (skus.includes(data.sku) && data.status !== 'wait') about();
+    }
+    const item = document.querySelector(`.item[data-sku="${data.sku}"]`);
+    if (item) {
+      item.querySelector('.pic').replaceWith(picture(data.sku));
+      item.querySelector('.top span').textContent = data.title ?? '';
     }
   }
   if (name === 'running' && data) {

@@ -95,6 +95,7 @@ export class Engine {
       });
       this.setChrome('on');
       for (const [sku, f] of this.found) if (f.status !== 'ok') this.find(sku);
+      this.findNext(); // то, что ввели, пока Chrome был закрыт или обычный
     } catch (e) {
       this.context = null;
       this.setChrome('off');
@@ -139,7 +140,11 @@ export class Engine {
     if (this.queue.length >= maxItems) return;
     this.setItem(sku, { status: 'wait' });
     this.queue.push(sku);
-    if (!this.running && this.context) this.finder ??= this.drain().finally(() => { this.finder = null; });
+    if (!this.running) this.findNext();
+  }
+
+  findNext() {
+    if (this.queue.length && this.context) this.finder ??= this.drain().finally(() => { this.finder = null; });
   }
 
   setItem(sku, item) {
@@ -153,7 +158,7 @@ export class Engine {
     try {
       page = await this.context.newPage();
       const search = new Uploader(this.context, null, { settings: this.settings, log: () => {} });
-      while (this.queue.length && !this.running) {
+      while (this.queue.length && !this.running?.signal.aborted) {
         const sku = this.queue.shift();
         this.finding = sku;
         try {
@@ -207,12 +212,17 @@ export class Engine {
 
   async run(mode, skus, options) {
     if (this.running) throw new Error('Работа уже идёт.');
-    if (!this.context) await this.openChrome();
     const control = new AbortController();
     this.running = control;
     this.emit('running', true);
     this.log(`${mode}: ${skus.join(' ')}`);
+    let opened = Boolean(this.context);
     try {
+      if (!opened) await this.openChrome();
+      opened = true;
+      // Сначала фото вещей этой партии: найденная карточка нужна и для самой работы
+      this.queue = this.queue.filter((sku) => skus.includes(sku));
+      this.findNext();
       await this.finder;
       const journal = new Journal(journalFile);
       const needs = {}; // что вписать самому, по площадкам
@@ -256,11 +266,11 @@ export class Engine {
       }
     } catch (e) {
       this.log(`Сбой: ${e.stack}`);
-      throw new Error(this.context ? clean(e.message) : 'Рабочий Chrome закрылся во время работы. Проверьте черновики на площадках.');
+      throw new Error(this.context || !opened ? clean(e.message) : 'Рабочий Chrome закрылся во время работы. Проверьте черновики на площадках.');
     } finally {
       this.running = null;
       this.emit('running', false);
-      if (this.queue.length && this.context) this.finder ??= this.drain().finally(() => { this.finder = null; });
+      this.findNext();
     }
   }
 

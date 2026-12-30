@@ -69,6 +69,13 @@ test('окно: от ввода артикулов до итога', { skip }, a
 });
 
 test('повтор уже загруженной вещи: предупреждение, кнопка, одна площадка', { skip }, async () => {
+  // Chrome сейчас обычный: A0223 приложение ещё не видело
+  await win.click('#back');
+  await win.fill('#sku', 'A0223 ');
+  await win.click('#ln');
+  await win.waitForSelector('.item[data-sku=A0223] img');
+  assert.match(await win.innerText('.item .top span'), /Denham/);
+  await win.waitForSelector('#back:not([hidden])', { timeout: 30_000 });
   await win.click('#back');
   await win.fill('#sku', 'A0175 ');
   await win.click('#up');
