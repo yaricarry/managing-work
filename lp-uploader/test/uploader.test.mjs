@@ -79,6 +79,7 @@ test('сохраняет черновики на обеих площадках �
   // Повтор не создаёт дублей, даже с --retry
   assert.deepEqual(statuses(await go(['A-12'], { retry: true })), ['A-12/ebay:skipped', 'A-12/grailed:skipped']);
   assert.equal(hits.length, 4);
+  assert.deepEqual(statuses(await go(['A-12'], { again: true })), ['A-12/ebay:saved', 'A-12/grailed:saved']);
 });
 
 test('заполнение ИИ идёт до сохранения; испорченная им форма не сохраняется', async () => {
@@ -184,7 +185,8 @@ test('запрещённую кнопку не нажимает, даже есл
 
 test('разбор аргументов', () => {
   assert.deepEqual(parseArgs(['A,B=77', 'C=https://my.listperfectly.com/listings/edit/9', '--only=ebay', '--retry', '--no-ai']), {
-    items: [{ sku: 'A', id: null }, { sku: 'B', id: '77' }, { sku: 'C', id: '9' }], only: ['ebay'], retry: true, ai: false });
+    items: [{ sku: 'A', id: null }, { sku: 'B', id: '77' }, { sku: 'C', id: '9' }], only: ['ebay'], retry: true, again: false, ai: false });
   assert.throws(() => parseArgs(['--only=etsy']));
+  assert.equal(parseArgs(['A', '--again']).again, true);
   assert.ok(!skuPattern('A-12').test('A-123') && skuPattern('A-12').test('x\nA-12'));
 });

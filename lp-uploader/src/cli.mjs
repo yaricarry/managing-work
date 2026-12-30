@@ -115,10 +115,10 @@ async function main() {
       Object.entries(ps).map(([platform, v]) => ({ sku, platform, ...v })));
     console.table(rows);
   } else if (cmd === 'check' || cmd === 'upload') {
-    const { items, only, retry, ai } = parseArgs(rest);
+    const { items, only, retry, again, ai } = parseArgs(rest);
     if (!items.length) throw new Error(`Укажите SKU: npm run ${cmd} -- SKU1 SKU2`);
     const journal = new Journal(journalFile);
-    const report = await new Uploader(await connect(), journal, { fill: ai ? fill : null }).run(items, { only, retry, checkOnly: cmd === 'check' });
+    const report = await new Uploader(await connect(), journal, { fill: ai ? fill : null }).run(items, { only, retry, again, checkOnly: cmd === 'check' });
     console.log('\nИтог:');
     console.table(report);
     if (report.some((r) => r.status === 'failed' || r.status === 'unclear')) process.exitCode = 1;

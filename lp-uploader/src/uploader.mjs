@@ -249,7 +249,7 @@ export class Uploader {
   }
 
   // checkOnly: дойти до заполненной формы, но не нажимать сохранение.
-  async run(items, { only = Object.keys(platforms), retry = false, checkOnly = false } = {}) {
+  async run(items, { only = Object.keys(platforms), retry = false, again = false, checkOnly = false } = {}) {
     const report = [];
     for (const item of items) {
       const { sku } = item;
@@ -259,8 +259,8 @@ export class Uploader {
       };
       const todo = only.filter((name) => {
         const old = this.journal.get(sku, name);
-        if (!old || (retry && old.status !== 'saved')) return true;
-        add(name, 'skipped', old.status === 'saved' ? 'уже сохранён' : `прошлый запуск: ${old.status}. Проверьте черновики на площадке, затем --retry`);
+        if (!old || again || (retry && old.status !== 'saved')) return true;
+        add(name, 'skipped', old.status === 'saved' ? 'уже сохранён. Если черновик удалён, повторите с --again' : `прошлый запуск: ${old.status}. Проверьте черновики на площадке, затем --retry`);
         return false;
       });
       if (!todo.length) continue;

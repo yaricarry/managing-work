@@ -2,9 +2,10 @@ import { platforms } from './config.mjs';
 
 // Вещь: SKU, либо SKU=ID, либо SKU=ссылка на карточку LP.
 export function parseArgs(argv) {
-  const out = { items: [], only: Object.keys(platforms), retry: false, ai: true };
+  const out = { items: [], only: Object.keys(platforms), retry: false, again: false, ai: true };
   for (const arg of argv) {
     if (arg === '--retry') out.retry = true;
+    else if (arg === '--again') out.again = true;
     else if (arg === '--no-ai') out.ai = false;
     else if (arg.startsWith('--only=')) {
       out.only = arg.slice(7).toLowerCase().split(',');
@@ -22,6 +23,7 @@ export function parseArgs(argv) {
         if (!out.items.some((i) => i.sku === sku)) out.items.push({ sku, id: id || null });
       }
   }
+  if (out.again && !out.items.length) throw new Error('Для --again укажите SKU');
   return out;
 }
 
