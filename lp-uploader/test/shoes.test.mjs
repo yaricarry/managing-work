@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { letter, neckInstead, neckSize, prepareNeck, settleNeck } from '../src/neck.mjs';
 import { applyRules } from '../src/rules.mjs';
 import { convert, prepareSize, settleSize, titleSize, wrongSystem } from '../src/shoes.mjs';
 
@@ -41,4 +42,24 @@ test('материалы по фото разрешены только на фо
   const f = ['Upper Material', 'Lining Material', 'Insole Material', 'Fabric Type'].map((name) => ({ name }));
   assert.deepEqual(applyRules(f, 'ebay', '', true).skipped.map((x) => x.name), ['Fabric Type']);
   assert.equal(applyRules(f, 'ebay', '', false).ask.length, 0);
+});
+
+test('ворот рубашки: буква по таблице', () => {
+  const t = (x) => { const n = neckSize(x); return n && ['XS', 'S', 'M', 'L', 'XL', '2XL'][n.step]; };
+  assert.equal(t("Men's Stefano Ricci Pleated French Cuff Transparent Dress Shirt Neck Size 16 in"), 'L');
+  assert.deepEqual(['14.5 in', '15 1/2 in', '15.75 in', '16.5"', '17 in', '39 cm', '40', '41 cm', '43'].map((x) => t(`Shirt Neck Size ${x}`)),
+    ['S', 'M', 'M', 'L', 'XL', 'M', 'M', 'L', 'XL']);
+  assert.equal(t('Dress Shirt Size 16 in'), 'L');
+  assert.equal(t('V Neck Sweater Size 52'), null);
+  assert.equal(t('Jeans Size 32'), null);
+  assert.deepEqual(['L', 'Regular - L', 'XXL', 'US L / EU 52-54 / 3', '16 in', 'LT'].map(letter), [3, 3, 5, 3, -1, -1]);
+});
+test('ворот: что заменяем и какой ответ ИИ принимаем', () => {
+  const title = 'Dress Shirt Neck Size 16 in';
+  assert.deepEqual(['16 in', 'Neck Size 16', 'L', ''].map((v) => neckInstead('Size', v, title)), [true, true, false, false]);
+  assert.equal(neckInstead('Size', '32', 'Jeans Size 32'), false);
+  assert.equal(neckInstead('Size Type', 'Regular', title), false);
+  const f = prepareNeck({ name: 'Size', options: ['S', 'M', 'L', 'XL', '16'] }, title);
+  assert.deepEqual(f.options, ['S', 'M', 'L', 'XL']);
+  assert.deepEqual(['XL', 'S', ''].map((value) => settleNeck({ ...f, value }).value), ['XL', 'L', 'L']);
 });

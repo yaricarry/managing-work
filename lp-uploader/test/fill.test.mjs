@@ -292,3 +292,19 @@ for (const [how, many] of [['новый размер заменяет стары
     assert.equal(calls[0][0].options.length, 19);
     assert.equal(await tab.title(), '');
   });
+
+test('eBay рубашка: размер ворота в Size заменяется буквенным, Neck Size не трогает', async () => {
+  const tab = await browser.newPage();
+  await tab.setContent(`<input name="title" value="Men's Stefano Ricci Dress Shirt Neck Size 16 in"><button name="attributes.Size" id="b" style="width:99px;height:20px">16 in</button><button name="attributes.Neck Size" style="width:99px;height:20px"></button><script>
+  let pop,val='16 in';const shut=()=>{pop?.remove();pop=null};
+  b.onclick=()=>{if(pop)return shut();pop=document.createElement('div');pop.className='fake-menu-button__menu';b.after(pop);
+   pop.innerHTML=['Big & Tall','Regular'].map(s=>'<details open><summary><h4>'+s+'</h4></summary>'+['S','M','L','XL','32'].map(x=>'<button type="button" class="toggle-button" data-s="'+s+'" aria-label="'+x+'">'+x+'</button>').join('')+'</details>').join('');
+   pop.querySelectorAll('.toggle-button').forEach(e=>e.onclick=()=>{b.textContent=e.dataset.s+' - '+e.ariaLabel})};
+  addEventListener('keydown',e=>e.key==='Escape'&&shut());</script>`);
+  const calls = [];
+  const r = await fillForm(tab, 'ebay', { ask: answer({ Size: '' }, calls) });
+  assert.equal(r.error, '');
+  assert.deepEqual(byField(r), { 'Neck Size': 'rule:', Size: 'filled:L' });
+  assert.equal(await tab.locator('#b').innerText(), 'Regular - L');
+  assert.match(calls[0][0].hint, /16 in/);
+});

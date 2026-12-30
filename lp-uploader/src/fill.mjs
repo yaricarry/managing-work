@@ -2,6 +2,7 @@ import { suggest } from './ai.mjs';
 import { expandFields, readForm } from './fields.mjs';
 import { setDescriptionFont } from './font.mjs';
 import { fillMeasurements } from './measurements.mjs';
+import { needsNeck, prepareNeck, settleNeck } from './neck.mjs';
 import { applyRules } from './rules.mjs';
 import { prepareSize, settleSize, shoeSystem, showsSize } from './shoes.mjs';
 import { yesNo } from './yesno.mjs';
@@ -88,15 +89,15 @@ const ebay = {
     seen.delete('');
     return [...seen];
   },
-  async options(tab, field) {
+  async options(tab, field, title) {
     // Страну ИИ читает с бирки, список ему не нужен: сразу ищем её через поиск
     if (isCountry(field)) return {};
     try {
-      return await ebay.optionsOnce(tab, field);
+      return await ebay.optionsOnce(tab, field, title);
     } catch (e) {
       if (e.stop) throw e;
       await close(tab, ebay.menu(tab)); // список закрылся сам, пока мы его читали
-      return ebay.optionsOnce(tab, field);
+      return ebay.optionsOnce(tab, field, title);
     }
   },
   // Размеры открываются сеткой кнопок, разбитой на разделы (Regular, Wide…)
@@ -105,6 +106,8 @@ const ebay = {
     text: (e.getAttribute('aria-label') || e.textContent).trim(),
     section: e.closest('details')?.querySelector('summary')?.textContent.trim() ?? '',
   }))),
+  // Буквенный размер может быть показан с разделом: «Regular - L»
+  sizeShown: (f, text, value) => (f.neck === undefined ? showsSize(f.name, text, value) : same(text.replace(/^.* - /, ''), value)),
   async pickSize(tab, f, value) {
     const menu = ebay.menu(tab);
     let html = '';
@@ -128,7 +131,7 @@ const ebay = {
       await tab.waitForTimeout(400);
       await close(tab, menu);
     };
-    const chosen = async () => showsSize(f.name, await ebay.button(tab, f.name).innerText(), value);
+    const chosen = async () => ebay.sizeShown(f, await ebay.button(tab, f.name).innerText(), value);
     // Если старое значение осталось рядом с новым, сначала очищаем выбор
     for (const clear of [false, true]) {
       try {
@@ -141,11 +144,11 @@ const ebay = {
     }
     throw Object.assign(new Error(`размер «${value}» не выбрался`), { debug: { field: f.name, value, html } });
   },
-  async optionsOnce(tab, field) {
+  async optionsOnce(tab, field, title = '') {
     await ebay.open(tab, field);
     const menu = ebay.menu(tab);
     await until(async () => (await ebay.items(tab).count()) || ebay.grid(tab).count(), 4000);
-    if (shoeSystem(field) && (await ebay.grid(tab).count())) {
+    if ((shoeSystem(field) || needsNeck(field, title)) && (await ebay.grid(tab).count())) {
       const options = [...new Set((await ebay.readGrid(tab)).map((x) => x.text).filter(Boolean))];
       await close(tab, menu);
       return { options, grid: true };
@@ -257,7 +260,7 @@ const ebay = {
   async current(tab, f) {
     if (f.grid) {
       const text = await ebay.button(tab, f.name).innerText();
-      return showsSize(f.name, text, f.value) ? f.value : text;
+      return ebay.sizeShown(f, text, f.value) ? f.value : text;
     }
     if (!f.multi) return ebay.button(tab, f.name).innerText();
     // На кнопке несколько значений могут быть сокращены, поэтому смотрим отметки в самом списке
@@ -383,11 +386,11 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
         const ops = f.kind === 'yesno' ? yesNo : site;
         if (!(await ops.enabled(tab, f.name))) continue;
         try {
-          const r = await ops.options(tab, f.name);
+          const r = await ops.options(tab, f.name, form.title);
           const offer = (list) => list?.filter((o) => !hiddenOptions.test(o) || (/^vintage$/i.test(o) && /\bvintage\b/i.test(form.title)));
           debug = r.debug || debug;
           if (r.manual) done(f, 'empty', '', r.manual);
-          else fields.push(prepareSize({ ...f, grid: r.grid, multi: r.multi ?? Boolean(f.always), options: offer(r.options), examples: offer(r.examples) }, form));
+          else fields.push(prepareNeck(prepareSize({ ...f, grid: r.grid, multi: r.multi ?? Boolean(f.always), options: offer(r.options), examples: offer(r.examples) }, form), form.title));
         } catch (e) {
           if (e.stop) throw e;
           await close(tab, site.menu(tab));
@@ -429,7 +432,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
       const questions = fields.filter((x) => !x.value);
       if (!questions.length) continue;
       log(`${label}: ИИ смотрит вещь (${questions.map((f) => f.name).join(', ')}), это может занять пару минут…`);
-      for (const f of await ask({ ...form, platform: label, fields: questions })) await put(settleSize(f));
+      for (const f of await ask({ ...form, platform: label, fields: questions })) await put(settleNeck(settleSize(f)));
     }
   } catch (e) {
     error = e.message.split('\n')[0];

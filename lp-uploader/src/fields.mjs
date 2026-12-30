@@ -1,5 +1,6 @@
 import { platforms } from './config.mjs';
 import { readMeasurements } from './measurements.mjs';
+import { neckInstead } from './neck.mjs';
 import { shoeSystem, wrongSystem } from './shoes.mjs';
 import { readYesNo } from './yesno.mjs';
 
@@ -83,7 +84,7 @@ export async function readForm(tab, name) {
           required: Boolean(optional && b.compareDocumentPosition(optional) & Node.DOCUMENT_POSITION_FOLLOWING),
         }));
     });
-    const fields = all.filter((f) => !f.now || wrongSystem(f.name, f.now)).map(({ name, required }) => ({ name, required }));
+    const fields = all.filter((f) => !f.now || wrongSystem(f.name, f.now) || neckInstead(f.name, f.now, title)).map(({ name, required }) => ({ name, required }));
     const shoes = all.some((f) => shoeSystem(f.name));
     const department = all.find((f) => f.name === 'Department')?.now ?? '';
     for (const pair of await readYesNo(tab)) if (!pair.filled) fields.push({ name: pair.name, required: false, kind: 'yesno' });
