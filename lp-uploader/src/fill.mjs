@@ -3,7 +3,7 @@ import { expandFields, readForm } from './fields.mjs';
 import { setDescriptionFont } from './font.mjs';
 import { fillMeasurements } from './measurements.mjs';
 import { applyRules } from './rules.mjs';
-import { prepareSize, settleSize } from './shoes.mjs';
+import { prepareSize, settleSize, shoeSystem, showsSize } from './shoes.mjs';
 import { yesNo } from './yesno.mjs';
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -99,10 +99,57 @@ const ebay = {
       return ebay.optionsOnce(tab, field);
     }
   },
+  // Размеры открываются сеткой кнопок, разбитой на разделы (Regular, Wide…)
+  grid: (tab) => ebay.menu(tab).locator('button.toggle-button'),
+  readGrid: (tab) => ebay.grid(tab).evaluateAll((els) => els.map((e) => ({
+    text: (e.getAttribute('aria-label') || e.textContent).trim(),
+    section: e.closest('details')?.querySelector('summary')?.textContent.trim() ?? '',
+  }))),
+  async pickSize(tab, f, value) {
+    const menu = ebay.menu(tab);
+    let html = '';
+    const press = async (clear) => {
+      if (!(await menu.count())) await ebay.open(tab, f.name);
+      await until(() => ebay.grid(tab).count(), 4000);
+      if (clear) {
+        await menu.getByRole('button', { name: /^clear$/i }).first().click({ timeout: 2000 });
+        await tab.waitForTimeout(500);
+        if (!(await menu.count())) await ebay.open(tab, f.name);
+        await until(() => ebay.grid(tab).count(), 4000);
+      }
+      html = await menu.first().evaluate((e) => e.outerHTML.slice(0, 20000));
+      const all = (await ebay.readGrid(tab)).map((x, i) => ({ ...x, i })).filter((x) => same(x.text, value));
+      // Один размер бывает в нескольких разделах: берём обычную ширину
+      const hit = all.find((x) => /regular|medium|standard/i.test(x.section)) ?? all[0];
+      if (!hit) return;
+      const button = ebay.grid(tab).nth(hit.i);
+      if (!(await button.isVisible())) await button.locator('xpath=ancestor::details[1]/summary').click({ timeout: 2000 });
+      await button.click({ timeout: 5000 });
+      await tab.waitForTimeout(400);
+      await close(tab, menu);
+    };
+    const chosen = async () => showsSize(f.name, await ebay.button(tab, f.name).innerText(), value);
+    // Если старое значение осталось рядом с новым, сначала очищаем выбор
+    for (const clear of [false, true]) {
+      try {
+        await press(clear);
+      } catch (e) {
+        if (e.stop) throw e;
+      }
+      await close(tab, menu);
+      if (await until(chosen, 2500)) return value;
+    }
+    throw Object.assign(new Error(`размер «${value}» не выбрался`), { debug: { field: f.name, value, html } });
+  },
   async optionsOnce(tab, field) {
     await ebay.open(tab, field);
     const menu = ebay.menu(tab);
-    await until(() => ebay.items(tab).count(), 4000);
+    await until(async () => (await ebay.items(tab).count()) || ebay.grid(tab).count(), 4000);
+    if (shoeSystem(field) && (await ebay.grid(tab).count())) {
+      const options = [...new Set((await ebay.readGrid(tab)).map((x) => x.text).filter(Boolean))];
+      await close(tab, menu);
+      return { options, grid: true };
+    }
     const role = await ebay.items(tab).first().getAttribute('role', { timeout: 500 }).catch(() => '');
     const total = Number((await menu.textContent({ timeout: 2000 })).match(/total (\d+) options/)?.[1] ?? 0);
     const toggles = await menu.locator('.toggle-button').count();
@@ -162,6 +209,7 @@ const ebay = {
   // Список eBay иногда не успевает ответить на поиск, поэтому при неудаче пробуем ещё раз с начала
   async pick(tab, f, value) {
     if (isCountry(f.name)) return ebay.pickCountry(tab, f, value);
+    if (f.grid) return ebay.pickSize(tab, f, value);
     try {
       return await ebay.pickOnce(tab, f, value);
     } catch (e) {
@@ -207,6 +255,10 @@ const ebay = {
     return picked.join(' | '); // то, чего на сайте не нашлось, не ждём
   },
   async current(tab, f) {
+    if (f.grid) {
+      const text = await ebay.button(tab, f.name).innerText();
+      return showsSize(f.name, text, f.value) ? f.value : text;
+    }
     if (!f.multi) return ebay.button(tab, f.name).innerText();
     // На кнопке несколько значений могут быть сокращены, поэтому смотрим отметки в самом списке
     await ebay.open(tab, f.name);
@@ -335,7 +387,7 @@ export async function fillForm(tab, name, { ask = suggest, label = name, log = (
           const offer = (list) => list?.filter((o) => !hiddenOptions.test(o) || (/^vintage$/i.test(o) && /\bvintage\b/i.test(form.title)));
           debug = r.debug || debug;
           if (r.manual) done(f, 'empty', '', r.manual);
-          else fields.push(prepareSize({ ...f, multi: r.multi ?? Boolean(f.always), options: offer(r.options), examples: offer(r.examples) }, form));
+          else fields.push(prepareSize({ ...f, grid: r.grid, multi: r.multi ?? Boolean(f.always), options: offer(r.options), examples: offer(r.examples) }, form));
         } catch (e) {
           if (e.stop) throw e;
           await close(tab, site.menu(tab));

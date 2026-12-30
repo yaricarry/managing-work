@@ -49,6 +49,10 @@ const option = (f, n, text = String(n)) => {
   return fit.find((o) => o === text) ?? fit[0] ?? '';
 };
 
+// Поле показывает именно этот размер: «6», «US 6», «Regular - 6», но не «EU 36» и не «6 (+1)»
+export const showsSize = (field, text, value) =>
+  !/\(\+\d/.test(text) && !wrongSystem(field, text) && near(number(text), number(value));
+
 // Готовит поле размера: либо сразу значение из названия, либо вопрос для ИИ.
 export function prepareSize(f, { title, department = '' }) {
   const system = shoeSystem(f.name);

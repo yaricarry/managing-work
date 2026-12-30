@@ -290,7 +290,7 @@ export class Engine {
             label: platforms[name].label, log: hooks.log, ask: (q) => this.ask(q, control.signal) });
           for (const r of rows) hooks.log(`  ${platforms[name].label} · ${r.field}: ${r.status} ${r.value} (${r.why})`);
           if (debug) this.log(`Отчёт: ${this.saveReport('debug', debug)}`);
-          const own = (r) => r.required || /^vintage$|country/i.test(r.field);
+          const own = (r) => r.required || /^vintage$|country|shoe size/i.test(r.field);
           needs[`${current}/${name}`] = {
             need: rows.filter((r) => !r.value && r.status !== 'check' && own(r)).map((r) => r.field),
             check: rows.filter((r) => r.status === 'check').map((r) => r.field),

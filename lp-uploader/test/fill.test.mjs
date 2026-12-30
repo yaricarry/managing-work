@@ -269,3 +269,26 @@ test('список не закрывается по Escape: щелчок мим�
   assert.equal(r.error, '');
   assert.equal(byField(r).Style, 'filled:Basics');
 });
+
+// Сетка размеров повторяет разметку из снимка меню; one — одно значение, many — новое добавляется к старому
+for (const [how, many] of [['новый размер заменяет старый', false], ['старый размер остаётся рядом', true]])
+  test(`eBay обувь: сетка кнопок, ${how}`, async () => {
+    const tab = await browser.newPage();
+    await tab.setContent(`<input name="title" value="Women's ASH Sneakers Size EU 36"><div id="a"></div><script>
+    const n=(a,b)=>Array.from({length:(b-a)*2+1},(_,i)=>String(a+i/2)),F={'US Shoe Size':n(4,13),'UK Shoe Size':n(2,11),'EU Shoe Size':n(34,44)},val={'US Shoe Size':['EU 36']};let pop;const shut=()=>{pop?.remove();pop=null};
+    for(const f in F){val[f]??=[];const b=document.createElement('button');b.name='attributes.'+f;b.style='display:block;width:200px;height:20px';a.append(b);
+     const show=()=>b.textContent=val[f][0]?val[f][0]+(val[f].length>1?' (+'+(val[f].length-1)+')':''):'';show();
+     b.onclick=()=>{if(pop)return shut();pop=document.createElement('div');pop.className='fake-menu-button__menu';b.after(pop);
+      pop.innerHTML='<input name="search-box-x">'+(val[f].length?'<button class="se-filter-menu-button__clear">Clear</button><div class="selected-value">'+val[f]+'</div>':'')+
+       ['Wide','Regular'].map(s=>'<details '+(s==='Wide'?'open':'')+'><summary><h4>'+s+'</h4></summary><ul>'+F[f].map(x=>'<li><button type="button" class="toggle-button" data-s="'+s+'" aria-label="'+x+'"><span>'+x+'</span></button></li>').join('')+'</ul></details>').join('');
+      pop.querySelector('.se-filter-menu-button__clear')?.addEventListener('click',()=>{val[f]=[];show()});
+      pop.querySelectorAll('.toggle-button').forEach(e=>e.onclick=()=>{if(e.dataset.s==='Wide')document.title='WIDE';val[f]=${many}?[...val[f],e.ariaLabel]:[e.ariaLabel];show()})}}
+    addEventListener('keydown',e=>e.key==='Escape'&&shut());</script>`);
+    const calls = [];
+    const r = await fillForm(tab, 'ebay', { ask: answer({ 'US Shoe Size': '6', 'UK Shoe Size': '3' }, calls) });
+    assert.equal(r.error, '');
+    assert.deepEqual(byField(r), { 'EU Shoe Size': 'filled:36', 'US Shoe Size': 'filled:6', 'UK Shoe Size': 'filled:3' });
+    assert.deepEqual(await tab.locator('[name^="attributes."]').allInnerTexts(), ['6', '3', '36']);
+    assert.equal(calls[0][0].options.length, 19);
+    assert.equal(await tab.title(), '');
+  });
