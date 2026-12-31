@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8">
+<!-- Исходник значка: бирка из матового стекла поверх второй бирки. Собрать: node scripts/render-icon.mjs -->
+<style>*{margin:0}html,body{background:transparent}svg{display:block}.small .big{display:none}body:not(.small) .tiny{display:none}</style>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+<defs>
+  <radialGradient id="g1" cx=".2" cy=".06" r=".85"><stop stop-color="#8396b8"/><stop offset="1" stop-color="#8396b8" stop-opacity="0"/></radialGradient>
+  <radialGradient id="g2" cx=".95" cy="1" r=".7"><stop stop-color="#96717f"/><stop offset="1" stop-color="#96717f" stop-opacity="0"/></radialGradient>
+  <linearGradient id="g3" x2=".5" y2="1"><stop stop-color="#55637f"/><stop offset="1" stop-color="#2b3040"/></linearGradient>
+  <linearGradient id="peach" x2="0" y2="1"><stop stop-color="#f6cbb9"/><stop offset="1" stop-color="#c98d7d"/></linearGradient>
+  <linearGradient id="milk" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".56"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/></linearGradient>
+  <linearGradient id="edge" x1=".15" x2=".7" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity=".8"/></linearGradient>
+  <linearGradient id="rim" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".7"/><stop offset=".3" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".34"/></linearGradient>
+  <filter id="blur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="24"/><feColorMatrix type="saturate" values="1.35"/></filter>
+  <filter id="shade" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="22"/></filter>
+  <path id="tag" fill-rule="evenodd" clip-rule="evenodd" d="M122 0H540Q600 0 600 60V270Q600 330 540 330H122Q92 330 74 306L12 206Q0 188 0 165Q0 142 12 124L74 24Q92 0 122 0ZM112 129a36 36 0 1 0 .1 0Z"/>
+  <clipPath id="plate"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  <clipPath id="front"><use href="#tag" transform="translate(504 578) rotate(-30) translate(-300 -165)" clip-rule="evenodd"/></clipPath>
+  <g id="back"><rect x="100" y="100" width="824" height="824" fill="url(#g3)"/><rect x="100" y="100" width="824" height="824" fill="url(#g1)"/><rect x="100" y="100" width="824" height="824" fill="url(#g2)"/>
+    <use class="big" href="#tag" fill="url(#peach)" transform="translate(530 420) rotate(-8) translate(-300 -165)"/></g>
+</defs>
+<g clip-path="url(#plate)">
+  <use href="#back"/>
+  <g class="big">
+    <g transform="translate(496 602) rotate(-30) translate(-300 -165)" opacity=".42" filter="url(#shade)"><use href="#tag" fill="#0f121c"/></g>
+    <g clip-path="url(#front)"><use href="#back" filter="url(#blur)"/></g>
+    <g transform="translate(504 578) rotate(-30) translate(-300 -165)">
+      <use href="#tag" fill="url(#milk)"/>
+      <path stroke="url(#edge)" stroke-width="6" d="M122 3H540Q597 3 597 60V270Q597 327 540 327H122Q94 327 77 304L15 204Q3 187 3 165Q3 143 15 126L77 26Q94 3 122 3Z"/>
+      <circle cx="112" cy="165" r="38" stroke="#fff" stroke-opacity=".7" stroke-width="5"/>
+      <g stroke="#fff" stroke-width="24" stroke-linecap="round" stroke-dasharray="54 50"><path d="M232 124H500"/><path d="M232 206H400"/></g>
+    </g>
+  </g>
+  <use class="tiny" href="#tag" fill="#f3f4f9" transform="translate(512 512) rotate(-30) scale(1.08) translate(-300 -165)"/>
+</g>
+<rect x="103" y="103" width="818" height="818" rx="183" stroke="url(#rim)" stroke-width="6"/>
+</svg>

@@ -1,6 +1,6 @@
 // Окно приложения и защита вокруг него.
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerSaveBlocker, session, shell, systemPreferences, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, powerSaveBlocker, session, shell, systemPreferences, Tray } from 'electron';
 import { Engine } from './engine.mjs';
 import { home } from '../src/paths.mjs';
 
@@ -98,7 +98,10 @@ export function createApp({ auth = touchId, confirm, ...options } = {}) {
     }
     win = new BrowserWindow({
       width: 420, height: 640, minWidth: 380, minHeight: 520, maxWidth: 620,
-      title: 'Заливка', backgroundColor: '#252934', titleBarStyle: 'hiddenInset', fullscreenable: false,
+      title: 'Заливка', titleBarStyle: 'hiddenInset', fullscreenable: false,
+      // На Mac сквозь окно виден размытый рабочий стол; active — и тогда, когда вы работаете в Chrome рядом
+      ...(process.platform === 'darwin' ? { vibrancy: 'under-window', visualEffectState: 'active', backgroundColor: '#00000000' }
+        : { backgroundColor: '#262a35' }),
       webPreferences: { preload: file('preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false,
         spellcheck: false, devTools: !app.isPackaged },
     });
@@ -132,6 +135,7 @@ export function createApp({ auth = touchId, confirm, ...options } = {}) {
   });
 
   app.whenReady().then(() => {
+    nativeTheme.themeSource = 'dark'; // подложка окна остаётся тёмной и при светлой теме Mac
     session.defaultSession.setPermissionRequestHandler((_, __, done) => done(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     // Окну интернет не нужен: фото приходят от программы

@@ -1,71 +1,108 @@
-:root{color-scheme:dark;--win:#252934;--field:#2d323f;--ink:#e9e7ec;--soft:#a9adbd;--line:#3b4150;--denim:#dcdde1;--denim-hi:#f1f1f3;--on:#22252d;--thread:#ebb39f;--shadow:0 24px 60px rgb(0 0 0/.42),0 0 0 1px rgb(255 255 255/.06)}
+/* Стеклянный стиль: содержимое лежит на размытой подложке окна, а элементы управления — стекло над ним. */
+:root{color-scheme:dark;--win:#262a35;--tint:rgb(31 34 44/.58);--ink:#f1f0f4;--soft:#bcc0ce;--line:rgb(255 255 255/.1);
+  --well:rgb(8 10 16/.24);--glass:rgb(255 255 255/.1);--glass-hi:rgb(255 255 255/.17);--milk:rgb(236 237 242/.92);--on:#20232b;--thread:#f2bba7;
+  /* Блик сверху, слабый отсвет снизу, тонкая кромка */
+  --edge:inset 0 1px .5px rgb(255 255 255/.38),inset 0 -1px .5px rgb(255 255 255/.12),inset 0 0 0 .5px rgb(255 255 255/.16);
+  --lift:0 6px 20px rgb(0 0 0/.24),0 1px 3px rgb(0 0 0/.2);--spring:linear(0,.36 12%,.86 28%,1.05 42%,1.03 56%,.995 74%,1)}
 /* Приглушённые пастельные цвета бирок */
-.c0{--tag:#435169}.c1{--tag:#43574f}.c2{--tag:#634d4b}.c3{--tag:#544a62}.c4{--tag:#5b5442}
+.c0{--tag:#4b5d7b}.c1{--tag:#4a6459}.c2{--tag:#735753}.c3{--tag:#605372}.c4{--tag:#695f48}
 *{box-sizing:border-box;margin:0}
-body{height:100vh;overflow:hidden;background:var(--win);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Inter,sans-serif;-webkit-user-select:none;user-select:none}
+html{background:var(--win)}
+html:has(.mac){background:transparent}
+body{height:100vh;overflow:hidden;color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Inter,sans-serif;-webkit-user-select:none;user-select:none}
+.mac{background:var(--tint)}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none}
-:focus-visible{outline:2px solid var(--denim);outline-offset:2px}
-.win{height:100vh;display:flex;flex-direction:column}
-header{display:flex;align-items:center;justify-content:space-between;padding:18px 20px 14px;-webkit-app-region:drag}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+/* Шапка и кнопки парят, список прокручивается под ними и мягко размывается у краёв */
+.win{position:relative;height:100vh}
+main{height:100%;overflow:auto;padding:58px 18px 128px;scroll-padding:64px 0 132px;scrollbar-color:rgb(255 255 255/.28) transparent;scrollbar-width:thin}
+header,footer{position:absolute;inset-inline:0;z-index:1}
+header::before,footer::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:rgb(31 34 44/.62);backdrop-filter:blur(22px)}
+header{top:0;display:flex;align-items:center;justify-content:space-between;height:58px;padding:0 14px 4px 20px;-webkit-app-region:drag}
+header::before{mask:linear-gradient(#000 45%,transparent)}
 header button{-webkit-app-region:no-drag}
-.mac header{padding:9px 20px 14px 84px}
-h1{font-size:17px;font-weight:650;letter-spacing:-.01em}
-.link{font-size:13px;color:var(--soft)}
-main{flex:1;overflow:auto;padding:0 20px 16px}
-label{display:block;font-size:13px;color:var(--soft);margin-bottom:8px}
-.chrome{display:flex;align-items:center;gap:10px;min-height:52px;margin-bottom:18px;padding:8px 8px 8px 14px;border:1px solid var(--line);border-radius:12px;font-size:14px}
+.mac header{height:52px;padding:0 12px 0 84px}
+.mac main{padding-top:56px}
+h1{font-size:16px;font-weight:650;letter-spacing:-.01em}
+footer{bottom:0;padding:26px 16px 14px;pointer-events:none}
+footer::before{mask:linear-gradient(transparent,#000 38%)}
+footer>*{pointer-events:auto}
+
+/* Стекло */
+.link,.chrome,.act,.again{background:var(--glass);box-shadow:var(--edge),var(--lift);backdrop-filter:blur(18px) saturate(1.5)}
+.link,.act,.again,.chrome button{border-radius:99px;transition:background .18s,scale .45s var(--spring)}
+.link:hover,.act:hover,.again:hover{background:var(--glass-hi)}
+.link:active,.act:active,.again:active,.chrome button:active{scale:.96}
+.link{height:30px;padding:0 14px;font-size:13px;font-weight:550}
+.act{flex:1;height:46px;padding:0 14px;font-weight:600;white-space:nowrap}
+.act.main{flex:1.35;background:var(--milk);color:var(--on)}
+.act.main:hover{background:#fff}
+.act:disabled{color:rgb(255 255 255/.42);background:rgb(255 255 255/.05);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.12);cursor:default;scale:1}
+.act.main:disabled{background:rgb(255 255 255/.13)}
+.row{display:flex;gap:10px}
+.safe{margin-top:10px;font-size:13px;color:var(--soft);text-align:center;text-wrap:balance}
+
+label{display:block;font-size:13px;color:var(--soft);margin:0 0 8px 14px}
+.chrome{display:flex;align-items:center;gap:10px;min-height:48px;margin-bottom:20px;padding:6px 6px 6px 18px;border-radius:99px;font-size:14px}
 .chrome::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--soft);opacity:.6}
-.chrome.on::before{background:#9cc3a8;opacity:1}
+.chrome.on::before{background:#a9dab7;opacity:1;box-shadow:0 0 8px rgb(169 218 183/.6)}
 .chrome span{flex:1}
-.chrome button{height:34px;padding:0 14px;border-radius:8px;background:var(--denim);color:var(--on);font-weight:600}
-.chrome button:hover{background:var(--denim-hi)}
-.chrome button:disabled{opacity:.5;cursor:default}
-.chrome.on button{background:none;color:var(--soft);font-weight:400}
-.chrome.on button:hover{color:var(--ink)}
-.box{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px;min-height:90px;padding:12px;background:var(--field);border:1px solid var(--line);border-radius:12px;cursor:text}
-.box:focus-within{border-color:var(--denim);box-shadow:0 0 0 3px color-mix(in srgb,var(--denim) 16%,transparent)}
-.box input{flex:1;min-width:110px;height:32px;border:0;outline:0;background:none}
-/* Артикул выглядит как бирка: срезанный край и отверстие под нитку */
-.tag{position:relative;display:flex;align-items:center;height:64px;padding:0 2px 0 26px;background:var(--tag);clip-path:polygon(14px 0,100% 0,100% 100%,14px 100%,0 72%,0 28%);border-radius:0 8px 8px 0;font-weight:600;font-variant-numeric:tabular-nums}
-.tag::before{content:"";position:absolute;left:10px;width:8px;height:8px;border-radius:50%;background:var(--field)}
+.chrome button{height:36px;padding:0 16px;background:var(--milk);color:var(--on);font-weight:600}
+.chrome button:hover{background:#fff}
+.chrome button:disabled{opacity:.45;cursor:default;scale:1}
+.chrome.on button{background:none;color:var(--soft);font-weight:500}
+.chrome.on button:hover{background:rgb(255 255 255/.1);color:var(--ink)}
+
+/* Поле — углубление, а не стекло: на нём лежат бирки */
+.box{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px;min-height:96px;padding:12px;background:var(--well);border-radius:24px;box-shadow:inset 0 1px 4px rgb(0 0 0/.28),inset 0 0 0 .5px rgb(255 255 255/.14);cursor:text}
+.box:focus-within{box-shadow:inset 0 1px 4px rgb(0 0 0/.28),inset 0 0 0 1px rgb(255 255 255/.5)}
+.box input{flex:1;min-width:110px;height:34px;padding:0 6px;border:0;outline:0;background:none}
+.box input::placeholder{color:rgb(255 255 255/.4)}
+
+/* Артикул выглядит как бирка: срезанный край и отверстие под нитку. Нижний слой — светлая кромка, верхний — цвет */
+.tag{--cut:shape(from 18px 0px,line to calc(100% - 14px) 0px,curve to 100% 14px with 100% 0px,line to 100% calc(100% - 14px),curve to calc(100% - 14px) 100% with 100% 100%,line to 18px 100%,curve to 11px calc(100% - 4px) with 13px 100%,line to 2px calc(100% - 18px),curve to 0px calc(100% - 23px) with 0px calc(100% - 20px),line to 0px 23px,curve to 2px 18px with 0px 20px,line to 11px 4px,curve to 18px 0px with 13px 0px);
+  position:relative;isolation:isolate;display:flex;align-items:center;height:64px;padding:0 2px 0 27px;font-weight:600;font-variant-numeric:tabular-nums}
+.tag::before,.tag::after{content:"";position:absolute;z-index:-1;clip-path:var(--cut)}
+.tag::before{inset:0;background:linear-gradient(rgb(255 255 255/.62),rgb(255 255 255/.12) 45%,rgb(255 255 255/.26))}
+.tag::after{inset:1px;background:radial-gradient(circle at 14px 50%,#171a22 0 3.5px,rgb(255 255 255/.5) 4px 4.5px,transparent 5px),linear-gradient(rgb(255 255 255/.13),transparent 55%),var(--tag)}
 .tag .pic{margin-right:10px}
-.tag button{width:30px;height:64px;color:var(--soft);font-weight:400;font-size:17px}
-.tag button:hover{color:var(--ink)}
-.pic{flex:none;width:40px;height:52px;border-radius:5px;overflow:hidden}
-.item{display:grid;grid-template-columns:40px 1fr;gap:0 14px}
-.item>div{min-width:0}
-.hint{min-height:20px;margin-top:8px;font-size:13px;color:var(--soft)}
+.tag button:not(.pic){width:32px;height:64px;color:rgb(255 255 255/.7);font-weight:400;font-size:17px}
+.tag button:not(.pic):hover{color:#fff}
+.pic{flex:none;width:40px;height:52px;padding:0;border:0;border-radius:10px;overflow:hidden;background:rgb(255 255 255/.12)}
+.pic img{display:block;width:100%;height:100%;object-fit:cover}
+.pic.wait{animation:wait 1.4s ease-in-out infinite}
+@keyframes wait{50%{background:rgb(255 255 255/.26)}}
+.pic.none{display:grid;place-items:center;color:var(--thread);font-weight:600;font-size:18px}
+.hint{min-height:20px;margin:9px 14px 0;font-size:13px;color:var(--soft)}
 .hint.bad{color:var(--thread)}
-.item{padding:16px 0;border-bottom:1px solid var(--line)}
+
+.sum{margin:2px 0 4px;font-size:22px;line-height:1.2;font-weight:680;letter-spacing:-.018em;text-wrap:balance}
+.item{display:grid;grid-template-columns:44px 1fr;gap:0 14px;padding:16px 0;border-bottom:.5px solid var(--line)}
 .item:last-child{border:0}
-.top{display:flex;gap:12px;align-items:baseline}
+.item>div{min-width:0}
+.item .pic{width:44px;height:58px;border-radius:12px}
+.top{display:flex;gap:10px;align-items:baseline}
 .top b{font-variant-numeric:tabular-nums}
 .top span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:14px}
 .site{display:grid;grid-template-columns:58px 1fr;gap:4px 10px;align-items:center;margin-top:9px;font-size:14px}
 .site em{font-style:normal;color:var(--soft)}
 .site small{grid-column:2;font-size:13px;color:var(--soft)}
-/* Ход работы: шов, который прошивается ниткой */
-.seam{height:2px;background:repeating-linear-gradient(90deg,var(--denim) 0 8px,transparent 8px 13px);grid-column:2;width:0;transition:width .7s ease}
 .site small.warn{color:var(--thread)}
-.sum{margin-bottom:4px;font-size:20px;line-height:1.25;font-weight:650;letter-spacing:-.015em;text-wrap:balance}
-footer{padding:14px 20px 18px;border-top:1px solid var(--line)}
-.row{display:flex;gap:10px}
-.act{flex:1;height:44px;border-radius:11px;font-weight:600;border:1px solid var(--line);background:var(--field)}
-.act:hover{border-color:var(--soft)}
-.main{flex:1.35;background:var(--denim);border-color:transparent;color:var(--on)}
-.main:hover{background:var(--denim-hi);border-color:transparent}
-.act:disabled{opacity:.42;cursor:default}
-.safe{margin-top:12px;font-size:13px;color:var(--soft);text-align:center}
+/* Ход работы: шов, который прошивается ниткой */
+.seam{height:2px;background:repeating-linear-gradient(90deg,#fff 0 8px,transparent 8px 13px);grid-column:2;width:0;transition:width .7s ease}
+.again{grid-column:2;justify-self:start;margin-top:4px;padding:6px 14px;font-size:13px;font-weight:550}
+.error{margin-bottom:14px;padding:11px 16px;border-radius:18px;background:rgb(242 187 167/.13);box-shadow:inset 0 0 0 .5px rgb(242 187 167/.5);color:var(--thread);font-size:14px}
 .site small,.top b{-webkit-user-select:text;user-select:text}
-.pic img{display:block;width:100%;height:100%;object-fit:cover}
-.pic{border:0;padding:0;background:rgb(255 255 255/.09)}
-.pic.wait{animation:wait 1.4s ease-in-out infinite}
-@keyframes wait{50%{background:rgb(255 255 255/.2)}}
-.pic.none{display:grid;place-items:center;color:var(--thread);font-weight:600;font-size:18px}
-button.pic{cursor:pointer}
-.again{grid-column:2;justify-self:start;margin-top:3px;padding:5px 12px;border:1px solid var(--line);border-radius:8px;background:var(--field);font-size:13px}
-.again:hover{border-color:var(--soft)}
-.error{margin-top:0;margin-bottom:12px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--thread) 45%,transparent);border-radius:10px;color:var(--thread);font-size:14px}
 [hidden]{display:none!important}
+
+/* Системные настройки «Понизить прозрачность», «Увеличить контраст» и «Уменьшить движение» */
+@media(prefers-reduced-transparency:reduce){
+  :root{--glass:#3b404e;--glass-hi:#474d5d;--milk:#ecedf2;--well:#1d2029}
+  .mac{background:var(--win)}
+  header::before,footer::before{background:var(--win)}
+  .link,.chrome,.act,.again,header::before,footer::before{backdrop-filter:none}
+}
+@media(prefers-contrast:more){:root{--soft:#dfe1e9;--line:rgb(255 255 255/.4);--tint:rgb(24 27 35/.86)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
