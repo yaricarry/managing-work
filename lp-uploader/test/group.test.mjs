@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { parseList } from '../src/batch.mjs';
-import { checkGroups, groupPhotos } from '../src/group.mjs';
+import { checkBrands, checkGroups, fitPhotos, groupPhotos } from '../src/group.mjs';
 
 const lines = parseList('куртка Woolrich 58, 68, 54, 70\nкожанка G-Star Raw 44, 54.5, 39, 63\nджинсы Denham 40, 78');
 const drafts = [{ sku: 'A0181', title: "Women's G-Star Raw Leather Jacket M" }, { sku: 'A0182', title: "Men's Woolrich Parka L" }, { sku: 'A0183', title: "Men's Denham Jeans 32" }];
@@ -26,7 +26,7 @@ test('порядок строк решает, а расхождение с ни�
 
 test('сомнительное не проходит молча', () => {
   const d = (...items) => checkGroups({ items }, q).map((x) => x.doubts.join('; '));
-  assert.match(d(it(2, 1, 'A0182'))[0], /без вещи.*больше 24/);
+  assert.match(d(it(2, 1, 'A0182'))[0], /без вещи/);
   assert.match(d(it(1, 1, 'A0182'), it(20, 1, 'A0182'))[1], /строка замеров у другой.*артикул у другой/);
   assert.match(d(it(1, 3, 'A0181'), it(20, 0, 'X1', false))[0], /вид вещи/);
   assert.match(d(it(1, 3, 'A0183'), it(20, 0, 'X1', false))[1], /не уверен.*нет строки.*нет черновика/);
@@ -51,4 +51,28 @@ test('ИИ получает пронумерованные листы, файл�
     assert.equal(r.length, 2);
     assert.throws(() => readdirSync(dir));
   } finally { await browser.close(); }
+});
+
+test('больше 24 фото: вещь не делится, главное, бирки и дефекты остаются', () => {
+  const all = Array.from({ length: 27 }, (_, i) => i + 5);
+  const r = fitPhotos(all, { labels: [31], defects: [30], spare: [9, 31, 5, 99] });
+  assert.equal(r.photos.length, 24);
+  assert.deepEqual(r.left, [9, 28, 29]);
+  assert.equal(r.photos[0], 5);
+  assert.deepEqual(fitPhotos(all.slice(0, 24)).left, []);
+  assert.equal(fitPhotos(all, { labels: all }).photos.length, 24);
+  const g = checkGroups({ items: [it(1, 1, 'A0181')] }, { count: 25, lines: lines.slice(1, 2), drafts });
+  assert.deepEqual([g[0].photos.length, g[0].left, g[0].doubts], [24, [25], []]);
+});
+
+test('бренд на бирке сверяется со строкой списка', async () => {
+  const items = ['Dolce & Gabbana', 'Woolrich', 'Sandro', ''].map((brand, i) => ({ line: { brand }, sku: i === 3 ? 'A0183' : '', labels: i === 2 ? [] : [i + 1], doubts: [] }));
+  const r = await checkBrands(items, { files: { 1: '1.jpg', 2: '2.jpg', 4: '4.jpg' }, drafts, dir: '/x' }, { ask: async (p) => {
+    assert.match(p, /Item 1: photos 1\.jpg.*Dolce & Gabbana[\s\S]*Item 4: photos 4\.jpg.*Denham Jeans/);
+    assert.doesNotMatch(p, /Item 3/);
+    return { items: [{ item: 1, brand: 'DOLCE&GABBANA', verdict: 'unreadable' }, { item: 2, brand: 'Belstaff', verdict: 'different' }, { item: 4, brand: 'denham', verdict: 'same' }] };
+  } });
+  assert.deepEqual(r.map((x) => x.brandCheck), ['same', 'different', 'unreadable', 'same']);
+  assert.match(r[1].doubts[0], /на бирке «Belstaff», а в списке «Woolrich»/);
+  assert.equal(r[2].doubts.length, 0);
 });
