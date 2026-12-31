@@ -175,6 +175,8 @@ test('снимок сам открывает форму вещи, ничего �
   assert.match(text, /"text": "Title"/);
   assert.match(text, /"type": "file"/);
   assert.doesNotMatch(text, /SECRET/);
-  assert.ok(!hits.some((h) => h.endsWith('/LPSAVED')));
+  assert.match(text, /"text": "Intended For"/);
+  assert.match(text, /"options": \[\s*"Clothes"/);
+  assert.ok(!hits.some((h) => /LPSAVED|PICKED/.test(h)));
   assert.ok(!mode.context.pages().some((p) => p.url().includes('/edit/')));
 });

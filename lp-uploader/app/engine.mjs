@@ -8,6 +8,7 @@ import { lp, platforms } from '../src/config.mjs';
 import { fillForm } from '../src/fill.mjs';
 import { Journal } from '../src/journal.mjs';
 import { Linker } from '../src/link.mjs';
+import { formShape } from '../src/lpform.mjs';
 import { adoptOldJournal, chromeProfile, home, journalFile } from '../src/paths.mjs';
 import { inspect, Uploader } from '../src/uploader.mjs';
 
@@ -338,7 +339,13 @@ export class Engine {
       if (item) form = await this.editForm(item.id);
       else if (open.some((u) => u.startsWith('https://web.telegram.org'))) throw new Error('Введите в окне артикул вещи, дождитесь её фото и повторите снимок.');
     }
-    const pages = await inspect(this.context).finally(() => form?.close().catch(() => {}));
+    let pages;
+    try {
+      pages = await inspect(this.context);
+      if (form) pages.push(await formShape(form));
+    } finally {
+      await form?.close().catch(() => {});
+    }
     if (!pages.length) throw new Error('Нет открытых вкладок LP, eBay, Grailed или Telegram.');
     return this.saveReport('inspect', pages);
   }

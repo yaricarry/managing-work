@@ -43,7 +43,7 @@ function picture(sku) {
   } else if (item.status === 'missing' || item.status === 'error' || blank) {
     box.classList.add('none');
     box.textContent = retry ? '↻' : '?';
-    box.title = item.note ?? 'Вещь найдена, фото не загрузилось';
+    box.title = item.note ?? 'Вещь найдена, фото пока нет';
     if (retry) {
       box.ariaLabel = `Найти ${sku} ещё раз`;
       box.onclick = () => window.app.find(sku).catch(fail);
@@ -78,7 +78,7 @@ function about() {
   const broken = skus.find((s) => items[s]?.status === 'error');
   if (missing.length) hint(`Нет в каталоге LP: ${missing.join(', ')}. Проверьте артикул`, true);
   else if (broken) hint(`${broken}: ${items[broken].note}`, true);
-  else if (skus.some((s) => items[s]?.status === 'ok' && !items[s].photo)) hint('Вещь найдена, но фото не загрузилось. Нажмите ↻, загрузке это не мешает');
+  else if (skus.some((s) => items[s]?.status === 'ok' && !items[s].photo)) hint('Вещь найдена, но фото нет: в LP его ещё не добавили или оно не открылось. Проверить снова: ↻');
   else hint(skus.length > 5 ? `Вещей: ${skus.length}. Спокойнее грузить по 3–5` : skus.length ? `${things(skus.length)} в партии` : '');
 }
 
