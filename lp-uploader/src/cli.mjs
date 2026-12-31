@@ -1,14 +1,18 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { parseArgs } from './args.mjs';
+import { parseLine } from './batch.mjs';
+import { describe, fillCard, photoFiles, planCard, preparePhotos, readCard } from './card.mjs';
 import { chromePath } from './chrome.mjs';
 import { platforms, settings } from './config.mjs';
 import { expandFields, listFields } from './fields.mjs';
 import { passCondition } from './condition.mjs';
 import { fillForm } from './fill.mjs';
+import { fitPhotos } from './group.mjs';
 import { Linker } from './link.mjs';
 import { readMenus } from './menus.mjs';
 import { applyRules } from './rules.mjs';
@@ -57,6 +61,36 @@ async function fill(tab, name) {
   const missing = rows.filter((r) => r.required && !r.value).map((r) => r.field);
   const n = (s) => rows.filter((r) => r.status === s).length;
   return `заполнено полей: ${n('filled')}${n('check') ? `, проверить: ${n('check')}` : ''}${missing.length ? `, заполните сами: ${missing.join(', ')}` : ''}${error ? `, остановился: ${error}` : ''}`;
+}
+
+// Одна карточка LP из папки с фото. Форма остаётся открытой и не сохраняется.
+async function card(sku, folder, text) {
+  if (!sku || !folder) throw new Error('Нужны артикул и папка с фото: npm run card -- A0181 "папка" "кожанка G-Star Raw 44, 54.5, 39, 63"');
+  const { items: [item] } = parseArgs([sku]);
+  const line = text ? parseLine(text.normalize('NFC')) : null;
+  if (text && !line) throw new Error(`Не понимаю строку замеров: ${text}`);
+  const files = await photoFiles(folder);
+  const fit = fitPhotos(files.map((_, i) => i + 1));
+  if (fit.left.length) console.log(`LP берёт 24 фото. Не войдут: ${fit.left.map((n) => basename(files[n - 1])).join(', ')}`);
+  const context = await connect();
+  const linker = new Linker(context, new Journal(journalFile));
+  const dir = mkdtempSync(join(tmpdir(), 'lp-card-'));
+  try {
+    console.log('Готовлю фото…');
+    const photos = await preparePhotos(context, fit.photos.map((n) => files[n - 1]), dir);
+    const page = await context.newPage();
+    const id = item.id ?? (await linker.uploader.findInCatalog(page, item.sku)).id;
+    await linker.openEdit(page, id, item.sku);
+    const { title } = await readCard(page, item.sku);
+    console.log(`${item.sku}: «${title}», фото: ${photos.length}. ИИ смотрит фото, это займёт пару минут…`);
+    const ai = await describe({ title, photos: photos.map((p) => basename(p)), dir });
+    const rows = await fillCard(page, planCard({ title, sku: item.sku, line, ai }), photos, { log: console.log });
+    console.log('\nИтог:');
+    console.table(rows.map((r) => ({ поле: r.field, итог: r.status, значение: r.value.replace(/\n/g, ' / ') })));
+    console.log('Карточка открыта в рабочем Chrome и НЕ сохранена. Проверьте её и нажмите Save & Close сами.');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 async function main() {
@@ -120,6 +154,8 @@ async function main() {
     console.table(report.map((r) => ({ SKU: r.sku, площадка: platforms[r.platform].label, итог: linkText[r.status], подробно: r.note })));
     if (linker.debug) saveData('debug', linker.debug);
     if (report.some((r) => !['linked', 'already'].includes(r.status))) process.exitCode = 1;
+  } else if (cmd === 'card') {
+    await card(...rest);
   } else if (cmd === 'fill') {
     // Открытые формы: заполнить пустое и ничего не сохранять
     for (const { name, tab } of await openForms()) {
@@ -136,7 +172,7 @@ async function main() {
         process.exitCode = 1;
       }
     }
-  } else throw new Error('Команды: chrome, inspect, menus, fields, fill, check, upload, link, status');
+  } else throw new Error('Команды: chrome, inspect, menus, fields, fill, card, check, upload, link, status');
 }
 
 // process.exit отключает нас от Chrome, не закрывая его.
