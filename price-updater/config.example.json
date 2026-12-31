@@ -1,0 +1,17 @@
+{
+  "schedule": ["09:10"],
+  "dclink": {
+    "url": "https://online.dclink.ua",
+    "browser_channel": "chrome",
+    "targets": [
+      {"name": "Таблица 1", "spreadsheet_id": "ID_ИЗ_ССЫЛКИ", "sheet": "Лист поставщика", "catalog": "PRICER!C3:D"}
+    ],
+    "limits": {
+      "max_age_hours": 24,
+      "min_rows": 1000,
+      "max_row_drop": 0.3,
+      "jump": 0.2,
+      "max_jump_share": 0.1
+    }
+  }
+}
