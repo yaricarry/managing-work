@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { parseList } from '../src/batch.mjs';
+import { checkGroups, groupPhotos } from '../src/group.mjs';
+
+const lines = parseList('куртка Woolrich 58, 68, 54, 70\nкожанка G-Star Raw 44, 54.5, 39, 63\nджинсы Denham 40, 78');
+const drafts = [{ sku: 'A0181', title: "Women's G-Star Raw Leather Jacket M" }, { sku: 'A0182', title: "Men's Woolrich Parka L" }, { sku: 'A0183', title: "Men's Denham Jeans 32" }];
+const q = { count: 34, lines, drafts };
+const it = (first, line, sku, sure = true) => ({ first, line, sku, sure, seen: 'вещь' });
+
+test('фото делятся от главного до следующего главного', () => {
+  const r = checkGroups({ items: [it(13, 2, 'A0181'), it(1, 1, 'A0182'), it(25, 3, 'A0183')] }, q);
+  assert.deepEqual(r.map((x) => [x.sku, x.photos[0], x.photos.at(-1), x.doubts.length]), [['A0182', 1, 12, 0], ['A0181', 13, 24, 0], ['A0183', 25, 34, 0]]);
+  assert.equal(r[1].line.values[1], '54.5');
+});
+
+test('сомнительное не проходит молча', () => {
+  const d = (...items) => checkGroups({ items }, q).map((x) => x.doubts.join('; '));
+  assert.match(d(it(2, 1, 'A0182'))[0], /без вещи.*больше 24/);
+  assert.match(d(it(1, 1, 'A0182'), it(20, 1, 'A0182'))[1], /строка замеров у другой.*артикул у другой/);
+  assert.match(d(it(1, 3, 'A0181'), it(20, 0, 'X1', false))[0], /вид вещи/);
+  assert.match(d(it(1, 3, 'A0183'), it(20, 0, 'X1', false))[1], /не уверен.*нет строки.*нет черновика/);
+  assert.throws(() => checkGroups({ items: [it(1, 1, ''), it(1, 2, '')] }, q));
+  assert.throws(() => checkGroups({ items: [it(99, 1, '')] }, q));
+  assert.throws(() => checkGroups(null, q));
+});
+
+test('ИИ получает пронумерованные листы, файлы потом удаляются', async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium' });
+  try {
+    const thumbs = Array.from({ length: 34 }, (_, i) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320"><rect width="240" height="320" fill="hsl(${i * 10} 50% 60%)"/></svg>`)}`);
+    let dir;
+    const r = await groupPhotos(await browser.newContext(), { thumbs, lines, drafts }, { ask: async (prompt, cwd, o) => {
+      dir = cwd;
+      assert.deepEqual(readdirSync(cwd), ['sheet-1.jpg', 'sheet-2.jpg']);
+      if (process.env.LP_SHOTS) writeFileSync(join(process.env.LP_SHOTS, 'sheet.jpg'), readFileSync(join(cwd, 'sheet-2.jpg')));
+      assert.match(prompt, /34 photos[\s\S]*2\. кожанка G-Star Raw[\s\S]*A0181/);
+      assert.ok(o.schema.properties.items);
+      return { items: [it(1, 1, 'A0182'), it(20, 2, 'A0181')] };
+    } });
+    assert.equal(r.length, 2);
+    assert.throws(() => readdirSync(dir));
+  } finally { await browser.close(); }
+});

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const schema = {
+const fieldSchema = {
   type: 'object',
   additionalProperties: false,
   required: ['fields'],
@@ -41,7 +41,7 @@ Rules:
 <title>${title}</title>
 <description>${description}</description>`;
 
-function runClaude(input, cwd, { bin = 'claude', model = 'sonnet', timeout = 300_000, signal } = {}) {
+export function runClaude(input, cwd, { bin = 'claude', model = 'sonnet', timeout = 300_000, signal, schema = fieldSchema } = {}) {
   const args = ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(schema), '--model', model,
     '--tools', 'Read', '--allowedTools', 'Read', '--permission-mode', 'dontAsk',
     '--restricted', '--strict-mcp-config', '--no-session-persistence'];
