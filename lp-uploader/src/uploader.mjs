@@ -1,5 +1,6 @@
 import { forbidden, loginUrl, lp, platforms, settings as defaults } from './config.mjs';
 import { skuPattern } from './args.mjs';
+import { telegram, telegramShape } from './telegram.mjs';
 import { conditionOpen, passCondition } from './condition.mjs';
 import { fontShown, fontTrace, setDescriptionFont } from './font.mjs';
 
@@ -393,10 +394,10 @@ export async function inspect(context) {
         .evaluate(() =>
           [
             ...document.querySelectorAll(
-              'button, a, input, textarea, select, iframe, dialog, h1, h2, h3, li, [role], [contenteditable=true], [class*=autocomplete i] *, [class*=suggestion i], [class*=option i]',
+              'button, a, label, input, textarea, select, iframe, dialog, h1, h2, h3, li, [role], [contenteditable=true], [class*=autocomplete i] *, [class*=suggestion i], [class*=option i]',
             ),
           ]
-            .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
+            .filter((e) => e.type === 'file' || (e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'))
             .slice(0, 1500)
             .map((e) => {
               const file = (src) => (src.startsWith('data:') ? 'data:' : src.split('?')[0].slice(-100));
@@ -408,11 +409,12 @@ export async function inspect(context) {
                 'aria-label', 'aria-pressed', 'aria-checked', 'aria-selected', 'aria-disabled'])
                 if (e.getAttribute(a)) o[a] = e.getAttribute(a).slice(0, 160);
               if (e.disabled) o.disabled = true;
+              if (e.type === 'file') Object.assign(o, { accept: e.accept, multiple: e.multiple });
               if (/^(checkbox|radio)$/.test(e.type)) o.checked = e.checked;
               // Только факт заполнения, без самого значения
               else if (/^(INPUT|TEXTAREA)$/.test(e.tagName)) o.filled = Boolean(e.value);
               if (e.labels?.length) o.label = e.labels[0].innerText.trim().slice(0, 80);
-              if (/^(BUTTON|A|H1|H2|H3|LI)$/.test(e.tagName) || /button|checkbox|menuitem|option|treeitem|radio|tab$|status|alert/.test(o.role ?? '') ||
+              if (/^(BUTTON|A|LABEL|H1|H2|H3|LI)$/.test(e.tagName) || /button|checkbox|menuitem|option|treeitem|radio|tab$|status|alert/.test(o.role ?? '') ||
                 /autocomplete|suggestion|option/i.test(`${o.class ?? ''} ${e.parentElement?.className ?? ''}`))
                 o.text = e.innerText.trim().slice(0, 80);
               if (/address/i.test(o.class ?? '')) delete o.text; // адрес продавца не собираем
@@ -446,5 +448,6 @@ export async function inspect(context) {
       try { const u = new URL(frame.url()); where = u.origin + u.pathname; } catch {}
       out.push({ where, main: frame === page.mainFrame(), images, elements });
     }
+  for (const page of context.pages().filter((p) => onHost(p.url(), telegram.hosts))) out.push(await telegramShape(page));
   return out;
 }

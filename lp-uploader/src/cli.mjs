@@ -71,7 +71,7 @@ async function main() {
     console.log('Открываю рабочий Chrome. Первый раз: установите расширение List Perfectly и войдите в LP, eBay и Grailed.');
   } else if (cmd === 'inspect') {
     const result = await inspect(await connect());
-    if (!result.length) throw new Error('Нет открытых вкладок LP, eBay или Grailed.');
+    if (!result.length) throw new Error('Нет открытых вкладок LP, eBay, Grailed или Telegram.');
     saveData('inspect', result);
   } else if (cmd === 'menus') {
     const result = [];

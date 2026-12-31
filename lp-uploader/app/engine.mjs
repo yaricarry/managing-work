@@ -313,7 +313,7 @@ export class Engine {
   async snapshot() {
     if (!this.context) throw new Error('Сначала откройте рабочий Chrome.');
     const pages = await inspect(this.context);
-    if (!pages.length) throw new Error('Нет открытых вкладок LP, eBay или Grailed.');
+    if (!pages.length) throw new Error('Нет открытых вкладок LP, eBay, Grailed или Telegram.');
     return this.saveReport('inspect', pages);
   }
 
