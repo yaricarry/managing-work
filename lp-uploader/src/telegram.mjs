@@ -11,11 +11,12 @@ export async function telegramShape(page, group = telegram.group) {
     if (![...document.querySelectorAll(title)].some((e) => e.getClientRects().length && same(e.innerText))) return { closed: true };
     const root = [...document.querySelectorAll(list)].find((e) => e.getClientRects().length);
     if (!root) return { closed: true };
-    const person = /peer-title|sender|author|avatar|fullname|\bname\b|forward|reply|mention|contact/i;
+    // Сверяем класс целиком: «hide-name», «is-reply» и «document-name» к именам людей не относятся
+    const person = /^(peer-title.*|sender.*|message-title.*|avatar.*|full-?name|name|colored-name|reply-title|mention|contact.*)$/i;
     let left = 2500;
     const walk = (e, hidden) => {
       if (left-- <= 0) return null;
-      hidden ||= person.test(e.getAttribute('class') ?? '') || (e.tagName === 'A' && !/\.(jpe?g|png|heic)$/i.test(e.pathname));
+      hidden ||= [...e.classList].some((c) => person.test(c)) || (e.tagName === 'A' && !/\.(jpe?g|png|heic)$/i.test(e.pathname));
       const o = { tag: e.tagName.toLowerCase() };
       if (e.getAttribute('class')) o.class = e.getAttribute('class').slice(0, 160);
       for (const a of ['role', 'data-mid', 'data-message-id', 'data-timestamp']) if (e.getAttribute(a)) o[a] = e.getAttribute(a).slice(0, 40);

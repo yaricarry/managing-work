@@ -165,3 +165,16 @@ test('предупреждение о сброшенном шрифте дохо
     assert.ok(/шрифт/i.test(`${row.note} ${row.check}`));
   } finally { Uploader.prototype.checkFont = old; }
 });
+
+test('снимок сам открывает форму вещи, ничего не сохраняет и закрывает её', async () => {
+  await engine.openChrome();
+  engine.find('A0166');
+  await until(() => engine.found.get('A0166')?.status === 'ok');
+  const text = readFileSync(await engine.snapshot(), 'utf8');
+  assert.match(text, /listings\/edit\/1/);
+  assert.match(text, /"text": "Title"/);
+  assert.match(text, /"type": "file"/);
+  assert.doesNotMatch(text, /SECRET/);
+  assert.ok(!hits.some((h) => h.endsWith('/LPSAVED')));
+  assert.ok(!mode.context.pages().some((p) => p.url().includes('/edit/')));
+});

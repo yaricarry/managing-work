@@ -28,6 +28,7 @@ export function mockLaunch(profile, hits, mode = {}) {
         `<button class="market" id="m_${m}" style="width:70px;height:70px;background-image:url(chrome-extension://x/${m}.svg)" onclick="this.classList.toggle('checked')"></button>`).join('')}
         <button onclick="const on=(m)=>document.getElementById('m_'+m).classList.contains('checked');
           if(on('ebay'))window.open('https://www.ebay.com/lstng?s=${sku}');if(on('grailed'))window.open('https://www.grailed.com/drafts/7/edit?s=${sku}')">Crosslist</button></div>`);
+      if (/^\/listings\/edit/.test(u.pathname)) return html('<label for="t">Title</label><input id="t" value="SECRET"><input type="file" multiple hidden>' + '<input>'.repeat(6) + '<button onclick="fetch(`/LPSAVED`)">Save & Close</button>');
       if (mode.guard && u.hostname.includes('grailed')) return html('<script>window._cf_chl_opt={}</script>Один момент');
       const ebay = u.hostname.includes('ebay');
       if (u.pathname === '/lstng' || u.pathname === '/drafts/7/edit') {

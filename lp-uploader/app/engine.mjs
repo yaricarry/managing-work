@@ -310,9 +310,35 @@ export class Engine {
     }
   }
 
+  async editForm(id) {
+    const page = await this.context.newPage();
+    try {
+      await page.goto(lp.editUrl(id), { waitUntil: 'domcontentloaded' });
+      let last = -1;
+      for (let i = 0; i < 40; i++) { // ждём, пока форма перестанет достраиваться
+        const n = await page.locator('input, textarea, select').count().catch(() => 0);
+        if (n > 5 && n === last) return page;
+        last = n;
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      throw new Error('Форма вещи в LP не загрузилась. Проверьте вход в LP и повторите.');
+    } catch (e) {
+      await page.close().catch(() => {});
+      throw e;
+    }
+  }
+
   async snapshot() {
     if (!this.context) throw new Error('Сначала откройте рабочий Chrome.');
-    const pages = await inspect(this.context);
+    // Форму вещи открываем сами: только посмотреть, ничего не меняя
+    const open = this.context.pages().map((p) => p.url());
+    let form;
+    if (!this.running && !open.some((u) => /\/listings\/edit\//.test(u))) {
+      const item = [...this.found.values()].filter((f) => f.status === 'ok' && f.id).at(-1);
+      if (item) form = await this.editForm(item.id);
+      else if (open.some((u) => u.startsWith('https://web.telegram.org'))) throw new Error('Введите в окне артикул вещи, дождитесь её фото и повторите снимок.');
+    }
+    const pages = await inspect(this.context).finally(() => form?.close().catch(() => {}));
     if (!pages.length) throw new Error('Нет открытых вкладок LP, eBay, Grailed или Telegram.');
     return this.saveReport('inspect', pages);
   }
