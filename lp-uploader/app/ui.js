@@ -17,8 +17,6 @@ let stopping = false;
 const open = () => chrome === 'on' || chrome === 'free';
 const items = {}; // фото и название по артикулу
 const rows = {}; // итог по `артикул/площадка`
-const color = {};
-let nextColor = 0;
 
 const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? few : many);
 const things = (n) => `${n} ${plural(n, 'вещь', 'вещи', 'вещей')}`;
@@ -57,7 +55,7 @@ function picture(sku) {
 function drawTags() {
   document.querySelectorAll('.tag').forEach((t) => t.remove());
   for (const sku of skus) {
-    const tag = el('span', `tag c${(color[sku] ??= nextColor++ % 5)}`);
+    const tag = el('span', 'tag');
     tag.title = items[sku]?.title ?? '';
     const x = el('button', '', '×');
     x.ariaLabel = `Убрать ${sku}`;
@@ -150,7 +148,7 @@ function drawSite(box, row, step) {
 
 function drawList() {
   $('list').replaceChildren(...batch.map((sku) => {
-    const item = el('div', `item c${(color[sku] ??= nextColor++ % 5)}`);
+    const item = el('div', 'item');
     item.dataset.sku = sku;
     const body = el('div');
     const top = el('div', 'top');

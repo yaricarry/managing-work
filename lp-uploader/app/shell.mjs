@@ -101,7 +101,7 @@ export function createApp({ auth = touchId, confirm, ...options } = {}) {
       title: 'Заливка', titleBarStyle: 'hiddenInset', fullscreenable: false,
       // На Mac сквозь окно виден размытый рабочий стол; active — и тогда, когда вы работаете в Chrome рядом
       ...(process.platform === 'darwin' ? { vibrancy: 'under-window', visualEffectState: 'active', backgroundColor: '#00000000' }
-        : { backgroundColor: '#262a35' }),
+        : { backgroundColor: '#1d1e20' }),
       webPreferences: { preload: file('preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false,
         spellcheck: false, devTools: !app.isPackaged },
     });

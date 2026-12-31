@@ -3,10 +3,9 @@
 <style>*{margin:0}html,body{background:transparent}svg{display:block}.small .big{display:none}body:not(.small) .tiny{display:none}</style>
 <svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
 <defs>
-  <radialGradient id="g1" cx=".2" cy=".06" r=".85"><stop stop-color="#8396b8"/><stop offset="1" stop-color="#8396b8" stop-opacity="0"/></radialGradient>
-  <radialGradient id="g2" cx=".95" cy="1" r=".7"><stop stop-color="#96717f"/><stop offset="1" stop-color="#96717f" stop-opacity="0"/></radialGradient>
-  <linearGradient id="g3" x2=".5" y2="1"><stop stop-color="#55637f"/><stop offset="1" stop-color="#2b3040"/></linearGradient>
-  <linearGradient id="peach" x2="0" y2="1"><stop stop-color="#f6cbb9"/><stop offset="1" stop-color="#c98d7d"/></linearGradient>
+  <radialGradient id="g2" cx="1" cy="0" r="1"><stop stop-color="#d9dadd"/><stop offset=".45" stop-color="#8b8d92" stop-opacity=".62"/><stop offset="1" stop-color="#55575b" stop-opacity="0"/></radialGradient>
+  <linearGradient id="g3" x2=".5" y2="1"><stop stop-color="#3c3d41"/><stop offset="1" stop-color="#17181a"/></linearGradient>
+  <linearGradient id="peach" x2="0" y2="1"><stop stop-color="#f1f1f3"/><stop offset="1" stop-color="#8d8f94"/></linearGradient>
   <linearGradient id="milk" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".56"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/></linearGradient>
   <linearGradient id="edge" x1=".15" x2=".7" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity=".8"/></linearGradient>
   <linearGradient id="rim" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".7"/><stop offset=".3" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".34"/></linearGradient>
@@ -15,13 +14,13 @@
   <path id="tag" fill-rule="evenodd" clip-rule="evenodd" d="M122 0H540Q600 0 600 60V270Q600 330 540 330H122Q92 330 74 306L12 206Q0 188 0 165Q0 142 12 124L74 24Q92 0 122 0ZM112 129a36 36 0 1 0 .1 0Z"/>
   <clipPath id="plate"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
   <clipPath id="front"><use href="#tag" transform="translate(504 578) rotate(-30) translate(-300 -165)" clip-rule="evenodd"/></clipPath>
-  <g id="back"><rect x="100" y="100" width="824" height="824" fill="url(#g3)"/><rect x="100" y="100" width="824" height="824" fill="url(#g1)"/><rect x="100" y="100" width="824" height="824" fill="url(#g2)"/>
+  <g id="back"><rect x="100" y="100" width="824" height="824" fill="url(#g3)"/><rect x="100" y="100" width="824" height="824" fill="url(#g2)"/>
     <use class="big" href="#tag" fill="url(#peach)" transform="translate(530 420) rotate(-8) translate(-300 -165)"/></g>
 </defs>
 <g clip-path="url(#plate)">
   <use href="#back"/>
   <g class="big">
-    <g transform="translate(496 602) rotate(-30) translate(-300 -165)" opacity=".42" filter="url(#shade)"><use href="#tag" fill="#0f121c"/></g>
+    <g transform="translate(496 602) rotate(-30) translate(-300 -165)" opacity=".42" filter="url(#shade)"><use href="#tag" fill="#08090a"/></g>
     <g clip-path="url(#front)"><use href="#back" filter="url(#blur)"/></g>
     <g transform="translate(504 578) rotate(-30) translate(-300 -165)">
       <use href="#tag" fill="url(#milk)"/>
