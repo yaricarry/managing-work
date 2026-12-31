@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -12,12 +12,13 @@ import { platforms, settings } from './config.mjs';
 import { expandFields, listFields } from './fields.mjs';
 import { passCondition } from './condition.mjs';
 import { fillForm } from './fill.mjs';
-import { fitPhotos } from './group.mjs';
+import { fitPhotos, groupPhotos } from './group.mjs';
 import { Linker } from './link.mjs';
 import { readMenus } from './menus.mjs';
 import { applyRules } from './rules.mjs';
 import { Journal } from './journal.mjs';
 import { adoptOldJournal, chromeProfile, journalFile } from './paths.mjs';
+import { downloadPhotos, pickItem, readBatch, telegramTab } from './tgphotos.mjs';
 import { inspect, Uploader } from './uploader.mjs';
 
 const dataDir = fileURLToPath(new URL('../data', import.meta.url));
@@ -93,6 +94,34 @@ async function card(sku, folder, text) {
   }
 }
 
+// Фото одной вещи: Telegram → Загрузки/<артикул>
+async function photos(sku, text) {
+  if (!sku) throw new Error('Укажите артикул: npm run photos -- A0181 "строка с замерами"');
+  const { items: [item] } = parseArgs([sku]);
+  const line = text ? parseLine(text.normalize('NFC')) : null;
+  if (text && !line) throw new Error(`Не понимаю строку замеров: ${text}`);
+  const context = await connect();
+  const tab = telegramTab(context);
+  const page = await context.newPage();
+  const { title } = await new Uploader(context, new Journal(journalFile)).findInCatalog(page, item.sku);
+  await page.close();
+  await tab.bringToFront();
+  console.log(`${item.sku}: «${title}». Листаю Telegram, не трогайте Chrome…`);
+  const batch = await readBatch(tab, { title, line, log: console.log });
+  console.log(`Фото в партии: ${batch.photos.length}. ИИ делит их на вещи, это займёт пару минут…`);
+  const groups = await groupPhotos(context, { thumbs: batch.photos.map((p) => p.thumb), lines: batch.lines, drafts: [{ sku: item.sku, title }] });
+  const mine = pickItem(groups, { sku: item.sku, target: batch.target });
+  const chosen = mine.photos.map((n) => batch.photos[n - 1]);
+  console.log(`Вещей на фото: ${groups.length}, строк в списке: ${batch.lines.length}. ${item.sku}: ${mine.seen}`);
+  console.log(`Фото: ${chosen.length}, с ${chosen[0].name} по ${chosen.at(-1).name}${mine.left.length ? `. LP берёт 24, не войдут: ${mine.left.map((n) => batch.photos[n - 1].name).join(', ')}` : ''}`);
+  if (mine.doubts.length) console.log(`ПРОВЕРЬТЕ: ${mine.doubts.join('; ')}`);
+  await tab.bringToFront();
+  const folder = join(homedir(), 'Downloads', item.sku);
+  await downloadPhotos(tab, chosen, folder, { log: console.log });
+  if (process.platform === 'darwin') spawn('open', [folder], { stdio: 'ignore' });
+  console.log(`\nГотово: ${folder}\nПроверьте, что там только эта вещь и первым стоит главное фото. Затем:\nnpm run card -- ${item.sku} ~/Downloads/${item.sku} "${batch.target.line}"`);
+}
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === 'chrome') {
@@ -154,6 +183,8 @@ async function main() {
     console.table(report.map((r) => ({ SKU: r.sku, площадка: platforms[r.platform].label, итог: linkText[r.status], подробно: r.note })));
     if (linker.debug) saveData('debug', linker.debug);
     if (report.some((r) => !['linked', 'already'].includes(r.status))) process.exitCode = 1;
+  } else if (cmd === 'photos') {
+    await photos(...rest);
   } else if (cmd === 'card') {
     await card(...rest);
   } else if (cmd === 'fill') {
@@ -172,7 +203,7 @@ async function main() {
         process.exitCode = 1;
       }
     }
-  } else throw new Error('Команды: chrome, inspect, menus, fields, fill, card, check, upload, link, status');
+  } else throw new Error('Команды: chrome, inspect, menus, fields, fill, photos, card, check, upload, link, status');
 }
 
 // process.exit отключает нас от Chrome, не закрывая его.

@@ -15,6 +15,7 @@
     "link": "node src/cli.mjs link",
     "fields": "node src/cli.mjs fields",
     "fill": "node src/cli.mjs fill",
+    "photos": "node src/cli.mjs photos",
     "card": "node src/cli.mjs card",
     "status": "node src/cli.mjs status",
     "test": "node --test --test-concurrency=1",
