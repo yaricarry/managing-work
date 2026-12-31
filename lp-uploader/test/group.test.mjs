@@ -17,6 +17,13 @@ test('фото делятся от главного до следующего г
   assert.equal(r[1].line.values[1], '54.5');
 });
 
+test('порядок строк решает, а расхождение с ним видно', () => {
+  const r = checkGroups({ items: [it(1, 0, 'A0182'), it(13, 3, 'A0181'), it(25, 3, 'A0183')] }, q);
+  assert.deepEqual(r.map((x) => x.line.brand), ['Woolrich', 'G-Star Raw', 'Denham']);
+  assert.deepEqual(r.map((x) => x.doubts.length), [0, 1, 0]);
+  assert.match(checkGroups({ items: [it(1, 1, 'A0182'), it(20, 2, 'A0181')] }, q)[0].doubts[0], /вещей на фото 2, а строк с замерами 3/);
+});
+
 test('сомнительное не проходит молча', () => {
   const d = (...items) => checkGroups({ items }, q).map((x) => x.doubts.join('; '));
   assert.match(d(it(2, 1, 'A0182'))[0], /без вещи.*больше 24/);
