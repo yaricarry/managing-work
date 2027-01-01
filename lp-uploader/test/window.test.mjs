@@ -91,9 +91,36 @@ test('повтор уже загруженной вещи: предупрежд�
   assert.equal((await app.evaluate(() => globalThis.hits)).filter((h) => h.endsWith('/SAVED')).length, 5);
 });
 
+test('карточки LP из Telegram: проверка, заполнение, переход к черновикам', { skip }, async () => {
+  await app.evaluate(() => { globalThis.cards = true; });
+  await win.click('#back');
+  await win.fill('#sku', 'A0175 A0166 ');
+  await shot('ready3');
+  await win.click('#lp');
+  await win.waitForSelector('#review:not([hidden])', { timeout: 30_000 });
+  await shot('review');
+  assert.equal(await win.innerText('#ok'), 'Заполнить: 2 вещи');
+  assert.equal(await win.locator('.pick').first().locator('.strip img').count(), 5);
+  await win.click('.pick:nth-child(2) input');
+  assert.equal(await win.innerText('#ok'), 'Заполнить: 1 вещь');
+  await win.click('#ok');
+  await win.waitForSelector('#back:not([hidden])', { timeout: 30_000 });
+  await shot('cards-done');
+  assert.equal(await win.innerText('#sum'), 'Заполнено 1 из 2');
+  assert.match(await win.innerText('.item[data-sku=A0175]'), /Заполнено, не сохранено/);
+  assert.match(await win.innerText('.item[data-sku=A0166]'), /Пропущено/);
+  // Карточка ещё открыта: без подтверждения на площадки ничего не уходит
+  await app.evaluate(() => { globalThis.mode.refuse = true; });
+  await win.click('#up2');
+  await win.waitForTimeout(500);
+  assert.ok(await win.isVisible('#up2'));
+  await app.evaluate(() => { globalThis.mode.refuse = false; globalThis.cards = false; });
+  assert.ok(!(await app.evaluate(() => globalThis.hits)).some((h) => h.endsWith('/LPSAVED')));
+});
+
 test('окно заперто: нет Node, нет перехода на сайты и лишних команд', { skip }, async () => {
   assert.deepEqual(await win.evaluate(() => [typeof require, typeof process, Object.keys(window.app).sort().join()]),
-    ['undefined', 'undefined', 'chrome,find,free,mac,on,repeat,start,state,stop']);
+    ['undefined', 'undefined', 'approve,chrome,find,free,mac,on,repeat,start,state,stop']);
   const url = win.url();
   await win.evaluate(() => { location.href = 'https://example.com/'; });
   await win.waitForTimeout(300);

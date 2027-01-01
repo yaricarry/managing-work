@@ -93,6 +93,21 @@ label{display:block;font-size:13px;color:var(--soft);margin:0 0 8px 14px}
 .site small.warn{color:var(--thread)}
 /* Ход работы: шов, который прошивается ниткой */
 .seam{height:2px;background:repeating-linear-gradient(90deg,#fff 0 8px,transparent 8px 13px);grid-column:2;width:0;transition:width .7s ease}
+/* Проверка перед заполнением LP */
+.win:has(#ready:not([hidden])) main{padding-bottom:186px}
+#ready0{margin-bottom:10px}
+.pick{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px 12px;align-items:center;margin:0;padding:16px 0;border-bottom:.5px solid var(--line);font-size:14px;color:var(--ink);cursor:pointer}
+.pick:last-child{border:0}
+.pick input{appearance:none;width:22px;height:22px;border-radius:7px;background:var(--well);box-shadow:inset 0 0 0 1px rgb(255 255 255/.4);cursor:pointer}
+.pick input:checked{background:var(--milk);box-shadow:none}
+.pick input:checked::after{content:"";display:block;width:6px;height:11px;margin:3px auto;border:solid var(--on);border-width:0 2px 2px 0;rotate:42deg}
+.strip{grid-column:1/-1;display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin;scrollbar-color:rgb(255 255 255/.28) transparent}
+.strip img{flex:none;width:60px;height:80px;border-radius:8px;object-fit:cover}
+.strip img:first-child{width:84px;height:112px;border-radius:12px}
+.strip{align-items:flex-end}
+.facts{grid-column:1/-1}
+.facts .dim{color:var(--soft);font-size:13px}
+.facts .warn{margin-top:4px;color:var(--thread);font-size:13px}
 .again{grid-column:2;justify-self:start;margin-top:4px;padding:6px 14px;font-size:13px;font-weight:550}
 .error{margin-bottom:14px;padding:11px 16px;border-radius:18px;background:rgb(242 187 167/.13);box-shadow:inset 0 0 0 .5px rgb(242 187 167/.5);color:var(--thread);font-size:14px}
 .site small,.top b{-webkit-user-select:text;user-select:text}

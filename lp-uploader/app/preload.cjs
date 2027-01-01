@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('app', {
   find: (sku) => call('find', sku),
   start: (mode, skus) => call('start', { mode, skus }),
   repeat: (sku, platform) => call('repeat', { sku, platform }),
+  approve: (skus) => call('approve', skus),
   stop: () => call('stop'),
   on: (listener) => ipcRenderer.on('event', (_, name, data) => listener(name, data)),
 });

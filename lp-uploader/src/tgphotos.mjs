@@ -1,7 +1,7 @@
 // Фото вещи из группы Telegram. Только чтение и «Скачать»: ничего не пишет, не удаляет, другие чаты не открывает.
 import { mkdir, mkdtemp, readdir, rename, copyFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 import { findLine, parseList } from './batch.mjs';
 import { telegram } from './telegram.mjs';
 
@@ -16,7 +16,7 @@ export function telegramTab(context) {
   return page;
 }
 
-async function assertGroup(page) {
+export async function assertGroup(page) {
   const ok = await page.evaluate((group) => [...document.querySelectorAll('.chat-info .peer-title')]
     .some((e) => e.getClientRects().length && e.innerText.replace(/\s+/g, ' ').trim().toLowerCase() === group.toLowerCase()), telegram.group);
   if (!ok) throw new Error(`В Telegram откройте группу «${telegram.group}». Другие чаты скрипт не читает.`);
@@ -74,43 +74,77 @@ async function scroll(page, dir) {
 
 const same = (a, b) => a.kind === b.kind && a.brand.toLowerCase() === b.brand.toLowerCase() && a.values.join() === b.values.join();
 
-// Партия: список замеров, где есть наша вещь, и все фото между ним и предыдущим списком
-export async function readBatch(page, { title, line, log = () => {}, steps = 400 }) {
+// Списки всех вещей и фото над ними за один проход по ленте вверх.
+// Вещь без бренда в строке по тексту не найти: она попадёт в untraced, её опознаёт ИИ по фото.
+export async function readBatches(page, entries, { log = () => {}, steps = 400, search = 150, goOn = () => {} } = {}) {
   await assertGroup(page);
   const photos = new Map();
   const lists = new Map();
-  const mine = (lines) => (line ? lines.find((l) => same(l, line)) : findLine(title, lines));
-  let list = null;
-  let start = null;
-  for (let i = 0; i < steps; i++) {
-    const r = await read(page, [...photos.values()].filter((p) => p.thumb).map((p) => String(p.mid)));
-    for (const p of r.photos) photos.set(p.mid, p);
-    for (const t of r.texts) {
-      const lines = parseList(t.text);
-      if (lines.length > 1) lists.set(t.mid, lines);
+  const mine = (e, lines) => (e.line ? lines.find((l) => same(l, e.line)) : findLine(e.title, lines));
+  const home = (e) => [...lists].filter(([, l]) => mine(e, l)).map(([mid]) => mid).sort((a, b) => b - a)[0];
+  const startOf = (mid) => Math.max(0, ...[...lists.keys()].filter((m) => m < mid));
+  let first = Infinity;
+  const ready = (mid) => (startOf(mid) > 0 && first <= startOf(mid)) || [...photos.keys()].filter((m) => m < mid).length > maxBatch;
+  const told = new Set();
+
+  const up = async (until) => {
+    for (let i = 0, idle = 0; i < steps; i++) {
+      goOn();
+      const r = await read(page, [...photos.values()].filter((p) => p.thumb).map((p) => String(p.mid)));
+      for (const p of r.photos) photos.set(p.mid, p);
+      for (const t of r.texts) {
+        const lines = parseList(t.text);
+        if (lines.length > 1) lists.set(t.mid, lines);
+      }
+      if (r.first) first = Math.min(first, r.first);
+      const homes = entries.map(home);
+      for (const mid of new Set(homes.filter(Boolean))) if (!told.has(mid)) {
+        told.add(mid);
+        idle = 0;
+        log(`Нашёл список замеров, вещей: ${lists.get(mid).length}. Читаю фото выше…`);
+      }
+      const covered = homes.filter(Boolean).every(ready);
+      if (covered && homes.every(Boolean)) return;
+      if (covered && ++idle > search) return;
+      if (until && r.first && r.first <= until) return;
+      if (!(await scroll(page, -1))) return;
     }
-    const found = [...lists].filter(([, l]) => mine(l)).sort((a, b) => b[0] - a[0])[0];
-    if (found && !list) log(`Нашёл список замеров, вещей: ${found[1].length}. Читаю фото выше…`);
-    if (found) list = { mid: found[0], lines: found[1], target: mine(found[1]) };
-    if (list) {
-      const above = [...lists.keys()].filter((m) => m < list.mid);
-      start = above.length ? Math.max(...above) : null;
-      if (start !== null && r.first <= start) break;
-      if ([...photos.keys()].filter((m) => m < list.mid).length > maxBatch) break;
+  };
+  const seen = await read(page, []);
+  await up();
+  if (!entries.every(home)) { // остальное может быть ниже того места, где открыт чат
+    const down = page.locator('.bubbles-go-down').filter({ visible: true }).first();
+    for (let i = 0; i < 2 && (await down.count()); i++) {
+      await down.click({ timeout: 2000 }).catch(() => {});
+      await sleep(700);
     }
-    if (!(await scroll(page, -1))) break;
+    for (let i = 0; i < 60; i++) {
+      goOn();
+      if (!(await scroll(page, 1))) break;
+    }
+    if (!entries.some(home) || (await read(page, [])).first > seen.first) await up(seen.first);
   }
-  if (!list) throw new Error('Не нашёл в группе список с этой вещью. Прокрутите Telegram так, чтобы сообщение со списком было на экране, и повторите.');
-  const batch = [...photos.values()].filter((p) => p.mid < list.mid && p.mid > (start ?? 0)).sort((a, b) => a.mid - b.mid).slice(-maxBatch);
-  if (!batch.length) throw new Error('Над списком замеров нет фото, отправленных файлами.');
-  const blank = batch.filter((p) => !p.thumb);
-  if (blank.length) throw new Error(`Не загрузились миниатюры: ${blank.slice(0, 5).map((p) => p.name).join(', ')}. Повторите.`);
-  return { ...list, photos: batch };
+
+  const batches = [...new Set(entries.map(home).filter(Boolean))].map((mid) => {
+    const lines = lists.get(mid);
+    const list = [...photos.values()].filter((p) => p.mid < mid && p.mid > startOf(mid)).sort((a, b) => a.mid - b.mid).slice(-maxBatch);
+    if (!list.length) throw new Error('Над списком замеров нет фото, отправленных файлами.');
+    const blank = list.filter((p) => !p.thumb);
+    if (blank.length) throw new Error(`Не загрузились миниатюры: ${blank.slice(0, 5).map((p) => p.name).join(', ')}. Повторите.`);
+    return { mid, lines, photos: list, entries: entries.filter((e) => home(e) === mid).map((e) => ({ ...e, target: mine(e, lines) })) };
+  });
+  return { batches, untraced: entries.filter((e) => !home(e)) };
+}
+
+export async function readBatch(page, { title, line, ...options }) {
+  const { batches: [b] } = await readBatches(page, [{ title, line }], options);
+  if (!b) throw new Error('Не нашёл в группе список с этой вещью. Прокрутите Telegram так, чтобы сообщение со списком было на экране, и повторите.');
+  return { mid: b.mid, lines: b.lines, photos: b.photos, target: b.entries[0].target };
 }
 
 // Группа нашей вещи среди всех вещей партии. Если указаний два и они расходятся, не выбираем.
 export function pickItem(items, { sku, target }) {
-  const hit = items.filter((x) => x.sku === sku || x.line === target);
+  const hit = items.filter((x) => x.sku === sku || (target && x.line === target));
   if (hit.length !== 1) throw new Error(hit.length ? 'ИИ сомневается, какие фото относятся к этой вещи. Ничего не скачано.' : 'ИИ не нашёл фото этой вещи в партии. Ничего не скачано.');
   return hit[0];
 }
@@ -126,15 +160,17 @@ async function reach(page, mid) {
   return box;
 }
 
-export async function downloadPhotos(page, photos, folder, { log = () => {}, timeout = 90_000 } = {}) {
+export async function downloadPhotos(page, photos, folder, { log = () => {}, timeout = 90_000, events = false, goOn = () => {} } = {}) {
   await mkdir(folder, { recursive: true });
   if ((await readdir(folder)).some((n) => !n.startsWith('.'))) throw new Error(`Папка ${folder} не пустая. Уберите из неё файлы и повторите, чтобы фото не смешались.`);
   const dir = await mkdtemp(join(tmpdir(), 'lp-tg-'));
-  const cdp = await page.context().browser().newBrowserCDPSession();
+  // В приложении файлы отдаёт Playwright событием, в терминале Chrome сам кладёт их в папку
+  const cdp = events ? null : await page.context().browser().newBrowserCDPSession();
   const taken = new Set();
   try {
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir });
+    await cdp?.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir });
     for (const [i, p] of photos.entries()) {
+      goOn();
       await assertGroup(page);
       const box = await reach(page, p.mid);
       await box.locator('.document-name').click({ button: 'right' });
@@ -145,6 +181,15 @@ export async function downloadPhotos(page, photos, folder, { log = () => {}, tim
           .map((t) => t.replace(/[\p{Co}\s]+/gu, ' ').trim()).filter(Boolean);
         await page.keyboard.press('Escape');
         throw new Error(`В меню Telegram не нашёл пункт «Download». ${names.length ? `Там есть: ${names.join(', ')}` : 'Меню не открылось'}. Ничего не нажато.`);
+      }
+      // Номер впереди сохраняет порядок съёмки, даже если имена повторяются
+      const to = join(folder, `${String(i + 1).padStart(2, '0')}_${p.name.replace(/[^\w.() -]/g, '_') || 'photo.jpg'}`);
+      if (events) {
+        const [file] = await Promise.all([page.waitForEvent('download', { timeout }), item.click()])
+          .catch(() => { throw new Error(`Telegram не отдал файл ${p.name}.`); });
+        await file.saveAs(to);
+        await file.delete().catch(() => {});
+        continue;
       }
       await item.click();
       const end = Date.now() + timeout;
@@ -159,14 +204,12 @@ export async function downloadPhotos(page, photos, folder, { log = () => {}, tim
         if (size && (await stat(join(dir, name))).size === size) file = name;
       }
       taken.add(file);
-      // Номер впереди сохраняет порядок съёмки, даже если имена повторяются
-      const to = join(folder, `${String(i + 1).padStart(2, '0')}_${p.name.replace(/[^\w.() -]/g, '_') || `photo${extname(file)}`}`);
       await rename(join(dir, file), to).catch(() => copyFile(join(dir, file), to));
       if ((i + 1) % 5 === 0 || i + 1 === photos.length) log(`Скачано: ${i + 1} из ${photos.length}`);
     }
   } finally {
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' }).catch(() => {});
-    await cdp.detach().catch(() => {});
+    await cdp?.send('Browser.setDownloadBehavior', { behavior: 'default' }).catch(() => {});
+    await cdp?.detach().catch(() => {});
     await rm(dir, { recursive: true, force: true });
   }
 }

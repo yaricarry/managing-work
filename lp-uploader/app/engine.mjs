@@ -2,7 +2,8 @@
 import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { suggest } from '../src/ai.mjs';
+import { runClaude, suggest } from '../src/ai.mjs';
+import { Cards } from '../src/cards.mjs';
 import { closePlainChrome, launchChrome, openPlainChrome, profilePid, waitClosed } from '../src/chrome.mjs';
 import { lp, platforms } from '../src/config.mjs';
 import { fillForm } from '../src/fill.mjs';
@@ -15,13 +16,13 @@ import { inspect, Uploader } from '../src/uploader.mjs';
 export const maxItems = 20;
 const skuFormat = /^(?=.*\d)[A-Z0-9][A-Z0-9_-]{1,19}$/;
 
-// Всё, что пришло из окна, проверяем заново: дальше проходят только артикулы и две команды.
+// Всё, что пришло из окна, проверяем заново: дальше проходят только артикулы и три команды.
 export function checkSku(sku) {
   if (typeof sku !== 'string' || !skuFormat.test(sku)) throw new Error('Это не похоже на артикул.');
   return sku;
 }
 export function checkRequest({ mode, skus } = {}) {
-  if (mode !== 'upload' && mode !== 'link') throw new Error('Неизвестная команда.');
+  if (!['card', 'upload', 'link'].includes(mode)) throw new Error('Неизвестная команда.');
   if (!Array.isArray(skus) || !skus.length) throw new Error('Добавьте хотя бы один артикул.');
   if (skus.length > maxItems) throw new Error(`За один раз можно не больше ${maxItems} вещей.`);
   return { mode, skus: [...new Set(skus.map(checkSku))] };
@@ -45,8 +46,10 @@ const clean = (note) => note.split('\n')[0].replace(/\s*(Можно указат
 
 export class Engine {
   constructor({ emit = () => {}, launch = () => launchChrome(chromeProfile), plain = (urls) => openPlainChrome(chromeProfile, urls), thumb = (b, type) => `data:${type};base64,${b.toString('base64')}`,
-    ask = (q, signal) => suggest(q, { signal, bin: claudePath() }), settings = {} } = {}) {
-    Object.assign(this, { emit, launch, plain, thumb, ask, settings });
+    ask = (q, signal) => suggest(q, { signal, bin: claudePath() }),
+    look = (prompt, dir, o) => runClaude(prompt, dir, { ...o, bin: claudePath() }), settings = {} } = {}) {
+    Object.assign(this, { emit, launch, plain, thumb, ask, askPhotos: look, settings });
+    this.picked = new Map(); // sku → фото и замеры, которые уже нашли в Telegram
     this.context = null;
     this.chrome = 'off'; // off | wait | on (им управляет приложение) | free (обычный, для человека)
     this.running = null;
@@ -137,7 +140,79 @@ export class Engine {
 
   // Есть вещи, чьи формы могли остаться открытыми в управляемом Chrome
   unfinished() {
-    return this.chrome === 'on' && this.report.some((r) => r.mode === 'upload' && ['failed', 'stopped', 'unclear'].includes(r.status));
+    return this.chrome === 'on' && (this.openCards() > 0 || this.report.some((r) => r.mode === 'upload' && ['failed', 'stopped', 'unclear'].includes(r.status)));
+  }
+
+  // Карточки LP, которые заполнены, но ещё не сохранены человеком
+  openCards() {
+    return this.context?.pages().filter((p) => /\/listings\/edit\//.test(p.url())).length ?? 0;
+  }
+
+  // Человек посмотрел фото и замеры и отметил, какие вещи заполнять
+  approve(skus) {
+    if (!this.review) throw new Error('Сейчас подтверждать нечего.');
+    if (!Array.isArray(skus) || !skus.every((s) => this.review.skus.includes(s))) throw new Error('Этих вещей нет в проверке.');
+    this.review.done(skus);
+  }
+
+  async cards(skus, { hooks, signal, journal }) {
+    const result = (sku, status, note = '', extra = {}) => {
+      const row = { mode: 'card', sku, platform: 'lp', status, note: clean(note), ...extra };
+      this.report = [...this.report.filter((x) => x.sku !== sku), row];
+      this.log(`${sku} LP: ${status} ${note}`);
+      this.emit('result', row);
+    };
+    const failed = (sku, e) => result(sku, signal.aborted ? 'stopped' : 'failed', signal.aborted ? '' : e.message);
+    const linker = new Linker(this.context, journal, hooks);
+    const worker = new Cards(this.context, {
+      ask: (prompt, dir, o) => this.askPhotos(prompt, dir, { ...o, signal }), signal, log: hooks.log, memory: join(home, 'telegram.json'),
+      groupWait: this.settings.groupWait, onStep: (sku, step) => this.emit('step', { sku, platform: 'lp', step }),
+      openEdit: (page, id, sku) => linker.openEdit(page, id, sku) });
+    const known = skus.filter((sku) => this.found.get(sku)?.id);
+    for (const sku of skus) if (!known.includes(sku)) result(sku, 'failed', this.found.get(sku)?.note ?? 'Нет в каталоге LP');
+    const fresh = known.filter((sku) => !this.picked.has(sku));
+    try {
+      if (fresh.length) {
+        for (const sku of fresh) this.emit('step', { sku, platform: 'lp', step: 'read' });
+        for (const x of await worker.prepare(fresh.map((sku) => ({ sku, title: this.found.get(sku).title })))) {
+          if (x.error) result(x.sku, 'failed', x.error);
+          else this.picked.set(x.sku, x);
+        }
+      }
+    } catch (e) {
+      if (!signal.aborted) throw e;
+    }
+    const ready = known.filter((sku) => this.picked.has(sku));
+    if (signal.aborted) return ready.concat(fresh).forEach((sku) => failed(sku));
+    if (!ready.length) return;
+
+    const chosen = await new Promise((done) => {
+      this.review = { skus: ready, done };
+      signal.addEventListener('abort', () => done([]), { once: true });
+      this.emit('review', ready.map((sku) => {
+        const { title, line, seen, left, doubts, photos } = this.picked.get(sku);
+        return { sku, title, line: line?.line ?? '', seen, left, doubts, photos: photos.map((p) => p.thumb) };
+      }));
+    });
+    this.review = null;
+    this.emit('review', null);
+    for (const sku of ready) if (!chosen.includes(sku)) {
+      this.picked.delete(sku);
+      result(sku, signal.aborted ? 'stopped' : 'rejected');
+    }
+    for (const sku of chosen) {
+      if (signal.aborted) { failed(sku); continue; }
+      try {
+        const { rows } = await worker.fill(this.picked.get(sku), this.found.get(sku).id);
+        this.picked.delete(sku);
+        result(sku, 'filled', '', {
+          need: rows.filter((r) => /сами/.test(r.status)).map((r) => r.field),
+          check: rows.filter((r) => /ПРОВЕРЬТЕ|не трогал/.test(r.status)).map((r) => r.field) });
+      } catch (e) {
+        this.log(`${sku}: ${e.stack}`);
+        failed(sku, e);
+      }
+    }
   }
 
   // Фото вещи по артикулу. Запросы идут по одному, в одной вкладке.
@@ -259,6 +334,7 @@ export class Engine {
       opened = true;
       // Сначала фото вещей этой партии: найденная карточка нужна и для самой работы
       this.queue = this.queue.filter((sku) => skus.includes(sku));
+      if (mode === 'card') for (const sku of skus) if (this.found.get(sku)?.status !== 'ok') this.find(sku);
       this.findNext();
       await this.finder;
       const journal = new Journal(journalFile);
@@ -281,7 +357,8 @@ export class Engine {
         },
       };
       const items = skus.map((sku) => ({ sku, id: this.found.get(sku)?.id ?? null }));
-      if (mode === 'link') {
+      if (mode === 'card') await this.cards(skus, { hooks, signal: control.signal, journal });
+      else if (mode === 'link') {
         const linker = new Linker(this.context, journal, hooks);
         await linker.run(items);
         if (linker.debug) this.log(`Отчёт: ${this.saveReport('debug', linker.debug)}`);
@@ -306,6 +383,7 @@ export class Engine {
       throw new Error(this.context || !opened ? clean(e.message) : 'Рабочий Chrome закрылся во время работы. Проверьте черновики на площадках.');
     } finally {
       this.running = null;
+      this.review = null;
       this.emit('running', false);
       this.findNext();
     }

@@ -59,11 +59,14 @@ export function createApp({ auth = touchId, confirm, ...options } = {}) {
       await engine.freeChrome(check);
     },
     find: (sku) => engine.find(sku),
+    approve: (skus) => engine.approve(skus),
     stop: () => engine.stop(),
     start: async (request) => {
       if (engine.running) throw new Error('Работа уже идёт.');
+      if (request?.mode === 'upload' && engine.openCards() && !(await confirm('Карточки LP сохранены?',
+        'В Chrome ещё открыты карточки LP. Если не нажать в них Save & Close, на площадки уйдут пустые черновики.', 'Всё сохранено'))) return;
       if (!(await takeBack())) return;
-      await auth(request?.mode === 'link' ? 'привязать объявления к List Perfectly' : 'загрузить черновики');
+      await auth({ link: 'привязать объявления к List Perfectly', card: 'заполнить карточки List Perfectly' }[request?.mode] ?? 'загрузить черновики');
       return engine.start(request);
     },
     repeat: async (request) => {

@@ -2,10 +2,13 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 const format = /^(?=.*\d)[A-Z0-9][A-Z0-9_-]{1,19}$/;
 const maxItems = 20;
-const sites = { ebay: 'eBay', grailed: 'Grailed' };
+const markets = { ebay: 'eBay', grailed: 'Grailed' };
+let sites = markets; // для карточек LP вместо площадок одна строка
 const steps = { // подпись и доля пройденного пути
   open: ['Открываю карточку в LP', 20], form: ['Жду форму с фото', 40], fill: ['Смотрю фото и заполняю поля', 70], save: ['Сохраняю черновик', 90],
   search: ['Ищу объявление', 45], write: ['Вписываю номер в LP', 85],
+  read: ['Читаю Telegram', 30], sort: ['ИИ делит фото на вещи', 60], // несколько минут
+  check: ['Открываю карточку в LP', 15], download: ['Скачиваю фото', 35], look: ['ИИ смотрит фото', 60], type: ['Заполняю карточку', 85],
 };
 
 let skus = [];
@@ -14,6 +17,8 @@ let mode = 'upload';
 let view = 'enter';
 let chrome = 'off';
 let stopping = false;
+let picks = null; // вещи на проверке: фото и замеры из Telegram
+let chosen = new Set();
 const open = () => chrome === 'on' || chrome === 'free';
 const items = {}; // фото и название по артикулу
 const rows = {}; // итог по `артикул/площадка`
@@ -68,7 +73,7 @@ function drawTags() {
     tag.append(picture(sku), sku, x);
     $('sku').before(tag);
   }
-  $('up').disabled = $('ln').disabled = !skus.length || !open();
+  $('lp').disabled = $('up').disabled = $('ln').disabled = !skus.length || !open();
   $('sku').placeholder = skus.length ? '' : 'A0175 A0166';
 }
 
@@ -105,6 +110,10 @@ function take(text) {
 }
 
 function describe(row) {
+  if (row.mode === 'card') {
+    const text = [row.need?.length && `Впишите: ${row.need.join(', ')}`, row.check?.length && `Проверьте: ${row.check.join(', ')}`].filter(Boolean).join('. ');
+    return { filled: ['Заполнено, не сохранено', text], rejected: ['Пропущено'], stopped: ['Остановлено, не сохранено', '', true] }[row.status] ?? ['Не заполнено', row.note, true];
+  }
   if (row.mode === 'link')
     return {
       linked: ['Привязано'], already: ['Уже привязано'],
@@ -138,9 +147,9 @@ function drawSite(box, row, step) {
     box.append(el('span', 'st', title));
     if (note) box.append(el('small', 'warn', note));
     if (again && view === 'done') {
-      const b = el('button', 'again', 'Загрузить заново');
-      b.ariaLabel = `Загрузить ${row.sku} на ${sites[row.platform]} заново`;
-      b.onclick = () => work(() => window.app.repeat(row.sku, row.platform), () => {});
+      const b = el('button', 'again', row.mode === 'card' ? 'Попробовать ещё раз' : 'Загрузить заново');
+      b.ariaLabel = row.mode === 'card' ? `Заполнить ${row.sku} ещё раз` : `Загрузить ${row.sku} на ${sites[row.platform]} заново`;
+      b.onclick = () => (row.mode === 'card' ? launch('card', [row.sku]) : work(() => window.app.repeat(row.sku, row.platform), () => {}));
       box.append(b);
     }
   }
@@ -165,10 +174,47 @@ function drawList() {
   }));
 }
 
+// Проверка перед заполнением: сомнительные вещи сами не отмечены
+function drawPicks() {
+  $('picks').replaceChildren(...picks.map((p) => {
+    const box = el('label', 'pick');
+    const on = el('input');
+    on.type = 'checkbox';
+    on.checked = chosen.has(p.sku);
+    on.onchange = () => {
+      chosen[on.checked ? 'add' : 'delete'](p.sku);
+      decide();
+    };
+    const top = el('div', 'top');
+    top.append(el('b', '', p.sku), el('span', '', p.title));
+    const strip = el('div', 'strip');
+    strip.append(...p.photos.map((src, i) => {
+      const img = el('img');
+      img.src = src;
+      img.alt = i ? `Фото ${i + 1}` : 'Главное фото';
+      return img;
+    }));
+    const text = el('div', 'facts');
+    text.append(el('p', '', p.line || 'Замеров нет'), el('p', 'dim', `Фото: ${p.photos.length}${p.left ? `, ещё ${p.left} не войдут: LP берёт 24` : ''}`));
+    if (p.doubts.length) text.append(el('p', 'warn', `Проверьте: ${p.doubts.join('; ')}`));
+    box.append(on, top, strip, text);
+    return box;
+  }));
+  decide();
+}
+function decide() {
+  $('ok').textContent = chosen.size ? `Заполнить: ${things(chosen.size)}` : 'Ничего не выбрано';
+  $('ok').disabled = !chosen.size;
+}
+
 function summary() {
   const list = batch.flatMap((sku) => Object.keys(sites).map((p) => rows[`${sku}/${p}`])).filter(Boolean);
   const good = list.filter((r) => ['saved', 'linked', 'already'].includes(r.status) || (r.status === 'skipped' && r.before === 'saved')).length;
   const total = batch.length * 2;
+  if (mode === 'card') {
+    const done = list.filter((r) => r.status === 'filled').length;
+    return stopping ? 'Остановлено' : done === batch.length ? 'Проверьте и сохраните в Chrome' : `Заполнено ${done} из ${batch.length}`;
+  }
   if (stopping) return 'Остановлено. Сохранённое осталось';
   if (mode === 'link') return good === total ? 'Все вещи привязаны к LP' : `Привязано ${good} из ${total}`;
   return good === total ? `Черновики готовы: ${things(batch.length)}` : `Черновики: ${good} из ${total}`;
@@ -177,23 +223,30 @@ function summary() {
 function show(next) {
   view = next;
   $('enter').hidden = view !== 'enter';
-  $('work').hidden = view === 'enter';
-  $('ready').hidden = view !== 'enter';
-  $('run').hidden = view !== 'run';
+  const ask = view === 'run' && Boolean(picks);
+  $('review').hidden = $('decide').hidden = !ask;
+  $('work').hidden = view === 'enter' || ask;
+  $('ready').hidden = $('ready0').hidden = view !== 'enter';
+  $('run').hidden = view !== 'run' || ask;
   $('back').hidden = view !== 'done';
   const uploaded = batch.some((sku) => Object.keys(sites).some((p) => rows[`${sku}/${p}`]?.status === 'saved' || rows[`${sku}/${p}`]?.before === 'saved' || rows[`${sku}/${p}`]?.mode === 'link'));
   const unlinked = mode === 'link' && summary() !== 'Все вещи привязаны к LP';
-  $('next').hidden = view !== 'done' || !(mode === 'upload' ? uploaded : unlinked);
+  const filled = mode === 'card' && batch.some((sku) => rows[`${sku}/lp`]?.status === 'filled');
+  $('next').hidden = view !== 'done' || !(mode === 'card' ? filled : mode === 'upload' ? uploaded : unlinked);
+  $('up2').hidden = mode !== 'card';
+  $('ln2').hidden = mode === 'card';
   // Сначала проверка в обычном Chrome, потом привязка
   const look = mode === 'upload' && chrome !== 'free';
   $('see').hidden = !look;
   $('see').disabled = chrome === 'wait';
   $('ln2').className = `act${look ? '' : ' main'}`;
   $('ln2').textContent = look ? 'Привязать к LP' : mode === 'upload' ? 'Опубликовано, привязать к LP' : 'Повторить привязку';
-  $('ln2').disabled = chrome === 'wait';
+  $('ln2').disabled = $('up2').disabled = chrome === 'wait';
   $('safe').textContent =
-    view === 'run' ? (stopping ? 'Заканчиваю текущий шаг' : 'Не трогайте рабочий Chrome, пока идёт работа')
+    ask ? 'Первым должно стоять главное фото, и все фото от одной вещи'
+    : view === 'run' ? (stopping ? 'Заканчиваю текущий шаг' : 'Не трогайте рабочий Chrome, пока идёт работа')
     : view === 'enter' ? (open() ? 'Перед запуском спросит Touch ID. Публикуете только вы.' : 'Откройте рабочий Chrome, чтобы увидеть фото и начать')
+    : mode === 'card' ? (filled ? 'В каждой карточке нажмите Save & Close сами' : 'В LP ничего не сохранено')
     : mode === 'upload' ? (chrome === 'free' ? 'Опубликуйте черновики сами, потом привяжите' : 'Откроется обычный Chrome, без управления скриптом') : 'Номера объявлений и плитки площадок стоят в карточках LP';
   if (view === 'done') $('sum').textContent = summary();
   if (view === 'done' && unlinked) $('safe').textContent = 'Повторять безопасно: уже вписанные номера не меняются';
@@ -215,22 +268,24 @@ let begin = null;
 async function work(command, before) {
   fail();
   begin = before;
-  $('up').disabled = $('ln').disabled = $('ln2').disabled = true;
+  $('lp').disabled = $('up').disabled = $('ln').disabled = $('ln2').disabled = $('up2').disabled = true;
   try {
     await command();
   } catch (e) {
     fail(e);
   } finally {
     begin = null;
+    picks = null;
     show(view === 'run' ? 'done' : view);
     if (view === 'done') drawList();
     drawTags();
-    $('ln2').disabled = chrome === 'wait';
+    $('ln2').disabled = $('up2').disabled = chrome === 'wait';
   }
 }
 function launch(next, list) {
   work(() => window.app.start(next, list), () => {
     mode = next;
+    sites = next === 'card' ? { lp: 'LP' } : markets;
     batch = [...list];
     for (const k of Object.keys(rows)) delete rows[k];
   });
@@ -250,18 +305,24 @@ window.app.on((name, data) => {
       item.querySelector('.top span').textContent = data.title ?? '';
     }
   }
+  if (name === 'review') {
+    picks = data;
+    chosen = new Set((data ?? []).filter((p) => !p.doubts.length).map((p) => p.sku));
+    if (data) drawPicks();
+    show(view);
+  }
   if (name === 'running' && data) {
     stopping = false;
     begin?.();
     show('run');
     drawList();
     $('stop').disabled = false;
-    $('sum').textContent = mode === 'link' ? 'Привязываю к LP' : 'Загружаю черновики';
+    $('sum').textContent = { link: 'Привязываю к LP', card: 'Готовлю карточки LP' }[mode] ?? 'Загружаю черновики';
   }
   if (name === 'step') {
     const box = site(data.sku, data.platform);
     if (!box) return;
-    if (data.step !== 'search') $('sum').textContent = `${data.sku}: вещь ${batch.indexOf(data.sku) + 1} из ${batch.length}`;
+    if (!['search', 'read', 'sort'].includes(data.step)) $('sum').textContent = `${data.sku}: вещь ${batch.indexOf(data.sku) + 1} из ${batch.length}`;
     drawSite(box, null, data.step);
     box.closest('.item').scrollIntoView({ block: 'nearest' });
   }
@@ -294,7 +355,11 @@ const ready = (next) => () => {
   if ($('sku').value) return;
   launch(next, skus);
 };
+$('lp').onclick = ready('card');
 $('up').onclick = ready('upload');
+$('up2').onclick = () => launch('upload', batch.filter((sku) => rows[`${sku}/lp`]?.status === 'filled'));
+$('ok').onclick = () => window.app.approve([...chosen]).catch(fail);
+$('no').onclick = () => $('stop').onclick();
 $('ln').onclick = ready('link');
 $('ln2').onclick = () => launch('link', batch);
 $('stop').onclick = () => {

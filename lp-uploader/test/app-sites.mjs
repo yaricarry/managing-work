@@ -20,6 +20,8 @@ export function mockLaunch(profile, hits, mode = {}) {
       const u = new URL(route.request().url());
       const html = (body) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><body>${body}` });
       hits.push(u.hostname + u.pathname);
+      const own = mode.page?.(u);
+      if (own) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: own });
       const sku = u.searchParams.get('s') ?? skus[u.pathname.match(/\/listings\/view\/(\d)/)?.[1]];
       if (u.pathname === '/listings') return html(`<input class="_myInput_x"><table>${skus.map((s, i) =>
         `<tr><td><img src="https://s3.amazonaws.com/${s}"></td><td><a href="/listings/view/${i}">${titles[s]}</a></td><td>${s}</td></tr>`).join('')}</table>`);

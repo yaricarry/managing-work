@@ -22,7 +22,7 @@ const until = async (f) => { for (let i = 0; i < 100; i++) { if (f()) return; aw
 const results = () => engine.report.map((r) => `${r.sku}/${r.platform}:${r.status}${r.status === 'failed' ? ` ${r.note}` : ''}`);
 const saved = () => hits.filter((h) => h.endsWith('/SAVED')).length;
 
-test('принимает только артикулы и две команды', () => {
+test('принимает только артикулы и три команды', () => {
   assert.deepEqual(checkRequest({ mode: 'upload', skus: ['A0175', 'A0175'] }), { mode: 'upload', skus: ['A0175'] });
   for (const skus of [['--again'], ['A0175=5'], ['a; rm -rf /1'], ['../1'], [], 'A0175', [{}], Array(21).fill('A0175')])
     assert.throws(() => checkRequest({ mode: 'upload', skus }));

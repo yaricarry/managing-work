@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { parseLine } from '../src/batch.mjs';
-import { colors, f, fillCard, photoFiles, planCard, preparePhotos } from '../src/card.mjs';
+import { f, fillCard, photoFiles, planCard, preparePhotos } from '../src/card.mjs';
+import { cardPage as html, cardTitle as title } from './pages.mjs';
 
-const title = "Women's G-Star Raw Leather Biker Jacket Black Zip Up Size M Slim Fit Moto";
 const ai = { sameItem: true, brand: 'G-Star Raw', size: 'M', colors: ['Black'], condition: 'Good', defects: ['Discoloration on sleeves.', 'Small dark spots'], missing: '', box: false, grailed: 'G-Star Raw Leather Biker Jacket', ebay: '' };
 const line = parseLine('кожанка G-Star Raw 44, 54.5, 39, 63');
 const plan = (o = {}) => planCard({ title, sku: 'A0181', line, ai: { ...ai, ...o } });
@@ -33,25 +33,6 @@ test('план: выдумки ИИ не проходят, чужая вещь �
   assert.match(shoes.notes, /^Without original box\nGently Used\. Disc/);
   assert.equal(shoes.intended, 'Men');
 });
-
-const html = ({ draft = true, photos = 0, brand = '' } = {}) => {
-  const t = (n, v = '') => `<textarea name="${n}">${v}</textarea>`;
-  const i = (n, v = '') => `<input name="${n}" value="${v}">`;
-  const chips = (n, all, on) => `<p>${all.map((x) => `<div data-name="${n}" class="_item${x === on ? 'Active' : ''}_1p" onclick="pick(this)"><span>${x}</span></div>`).join('')}</p>`;
-  const labels = ['Chest', 'Length', 'Shoulders', 'Sleeve Length'];
-  return `${t(f.title, title)}${t(f.grailed, title.slice(0, 60))}${t(f.ebay, title)}${t(f.brand, brand)}
-<div class="tags-input"><tags class="tagify"><span class="tagify__input" contenteditable role="textbox" style="display:inline-block;width:90px;height:20px"></span></tags></div><div id="dd"></div>
-${i(f.size)}${chips(f.intended, ['Unisex', 'Men', 'Women', 'Unisex Kids'], 'Men')}${chips(f.condition, ['New', 'Pre-Owned', 'None'], 'Pre-Owned')}${chips(f.used, ['Like New', 'Good', 'Fair'], 'Good')}
-${t(f.notes)}${i(f.heading, 'Measurements:')}${f.sizes.map(([a, b], n) => i(a, labels[n] ?? '') + i(b)).join('')}
-${t(f.bottom, 'Please check photos before buying\nItem is used\n\nImportant Update')}${i(f.cogs, '5')}${i(f.price, '90')}${i(f.sku, 'A0181')}
-<input type="checkbox" name="${f.draft}" ${draft ? 'checked' : ''}><input type="file" multiple hidden><div id="ph">${'<div class="uploadedImageItem"></div>'.repeat(photos)}</div><button onclick="saved=1">Save &amp; Close</button>
-<script>var saved=0;const cs=${JSON.stringify(colors)};
-function pick(e){const on=/Active/.test(e.className);document.querySelectorAll('[data-name="'+e.dataset.name+'"]').forEach(x=>x.className='_item_1p');if(!on)e.className='_itemActive_1p'}
-const inp=document.querySelector('.tagify__input'),dd=document.getElementById('dd');
-inp.oninput=()=>{const q=inp.textContent.toLowerCase();dd.innerHTML=q.length<2?'':cs.filter(c=>c.toLowerCase().startsWith(q)).map(c=>'<div class="tagify__dropdown__item">'+c+'</div>').join('')};
-dd.onclick=e=>{const g=document.createElement('tag');g.className='tagify__tag';g.innerHTML='<span class="tagify__tag-text">'+e.target.textContent+'</span>';inp.before(g);inp.textContent='';dd.innerHTML=''};
-document.querySelector('[type=file]').onchange=e=>{for(const x of e.target.files)setTimeout(()=>{const d=document.createElement('div');d.className='uploadedImageItem';d.setAttribute('data-image_filename',x.name.replace('.jpg','_LP.jpeg'));document.getElementById('ph').append(d)},100)}</script>`;
-};
 
 let browser;
 let context;

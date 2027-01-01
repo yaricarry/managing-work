@@ -5,20 +5,8 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { parseLine } from '../src/batch.mjs';
-import { downloadPhotos, pickItem, readBatch, telegramTab } from '../src/tgphotos.mjs';
-
-const doc = (mid) => `<div class="document-container" data-mid="${mid}"><div class="document ext-jpg"><img class="document-thumb" data-n="${mid}" width="60" height="80"><div class="document-name"><span>IMG_${mid}.JPG</span></div></div></div>`;
-const album = (from, n) => `<div class="bubble" data-mid="${from}"><div class="message">${Array.from({ length: n }, (_, i) => doc(from + i)).join('')}</div></div>`;
-const say = (mid, text) => `<div class="bubble" data-mid="${mid}"><div class="message">${text}<span class="time">20:46</span></div></div>`;
-// Старая часть ленты подгружается, только когда долистали до верха
-const html = (group, menu) => `<style>.bubbles{height:500px;overflow-y:auto}.document-container{height:90px}.btn-menu{position:fixed;left:300px;top:50px;background:#fff}</style>
-<div class="chat-info"><span class="peer-title">${group}</span></div><div class="bubbles"><div id="in">${album(30, 4)}${say(40, 'кожанка G-Star Raw 44, 54.5, 39, 63<br>свитер Sandro 50, 60, 40, 61')}${album(50, 3)}</div></div><div id="m"></div>
-<script>window.clicked=[];const box=document.querySelector('.bubbles'),inn=document.getElementById('in');
-const paint=()=>document.querySelectorAll('img:not([src])').forEach(i=>{const c=document.createElement('canvas');c.width=60;c.height=80;c.getContext('2d').fillRect(0,0,60,80);c.toBlob(b=>i.src=URL.createObjectURL(b))});paint();
-box.scrollTop=1e6;let old=[${JSON.stringify(album(20, 5))},${JSON.stringify(album(5, 3) + say(9, 'куртка Woolrich 58, 68, 54, 70<br>джинсы Denham 40, 78'))}];
-box.onscroll=()=>{if(box.scrollTop<5&&old.length)setTimeout(()=>{if(!old.length)return;const h=box.scrollHeight;inn.insertAdjacentHTML('afterbegin',old.shift());paint();box.scrollTop=box.scrollHeight-h},200)};
-box.oncontextmenu=e=>{e.preventDefault();const mid=e.target.closest('.document-container').dataset.mid,m=document.getElementById('m');m.innerHTML='<div class="btn-menu">'+${JSON.stringify(menu)}.map(t=>'<div class="btn-menu-item"><span>\ue95b</span><span class="btn-menu-item-text">'+t+'</span></div>').join('')+'</div>';
-m.onclick=x=>{const t=x.target.closest('.btn-menu-item').querySelector('.btn-menu-item-text').innerText;clicked.push(t);m.innerHTML='';if(t==='Download'){const a=document.createElement('a');a.download='IMG_'+mid+'.JPG';a.href=URL.createObjectURL(new Blob(['photo '+mid]));a.click()}}};</script>`;
+import { downloadPhotos, pickItem, readBatch, readBatches, telegramTab } from '../src/tgphotos.mjs';
+import { chatPage as html } from './pages.mjs';
 
 let browser;
 before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium' }); });
@@ -71,4 +59,12 @@ test('вещь выбирается, только если указание од
   assert.equal(pickItem([{ sku: 'A1', line: t }, { sku: '', line: {} }], { sku: 'A1', target: t }).sku, 'A1');
   assert.throws(() => pickItem([{ sku: 'A1', line: {} }, { sku: '', line: t }], { sku: 'A1', target: t }), /сомневается/);
   assert.throws(() => pickItem([], { sku: 'A1', target: t }), /не нашёл/);
+});
+
+test('несколько вещей из разных списков находятся за один проход', async () => {
+  const { context, page } = await open();
+  const r = await readBatches(page, [{ sku: 'B', title: "Men's Woolrich Parka" }, { sku: 'A', title: "G-Star Raw Leather Jacket" }, { sku: 'C', title: 'Nike Hoodie' }]);
+  assert.deepEqual(r.batches.map((b) => [b.entries[0].sku, b.photos.map((p) => p.mid)]), [['B', [5, 6, 7]], ['A', [20, 21, 22, 23, 24, 30, 31, 32, 33]]]);
+  assert.deepEqual(r.untraced.map((e) => e.sku), ['C']);
+  await context.close();
 });
