@@ -8,27 +8,29 @@ import { parseLine } from '../src/batch.mjs';
 import { colors, f, fillCard, photoFiles, planCard, preparePhotos } from '../src/card.mjs';
 
 const title = "Women's G-Star Raw Leather Biker Jacket Black Zip Up Size M Slim Fit Moto";
-const ai = { sameItem: true, brand: 'G-Star Raw', size: 'M', colors: ['Black'], condition: 'Good', notes: 'Light wear on the cuffs', box: false, grailed: 'G-Star Raw Leather Biker Jacket', ebay: '' };
+const ai = { sameItem: true, brand: 'G-Star Raw', size: 'M', colors: ['Black'], condition: 'Good', defects: ['Discoloration on sleeves.', 'Small dark spots'], missing: '', box: false, grailed: 'G-Star Raw Leather Biker Jacket', ebay: '' };
 const line = parseLine('кожанка G-Star Raw 44, 54.5, 39, 63');
 const plan = (o = {}) => planCard({ title, sku: 'A0181', line, ai: { ...ai, ...o } });
 
 test('план: бренд и размер из названия, заметки, пол, замеры', () => {
   const p = plan();
-  assert.deepEqual([p.brand, p.size, p.intended, p.grade, p.notes], ['G-Star Raw', 'M', 'Women', 'Good', 'Light wear on the cuffs. See photos.']);
+  assert.deepEqual([p.brand, p.size, p.intended, p.grade, p.notes], ['G-Star Raw', 'M', 'Women', 'Good', 'Gently Used. Discoloration on sleeves, small dark spots. See photos.']);
   assert.deepEqual(p.sizes[1], ['Length', '54.5']);
   assert.equal(p.ebay, title);
   assert.deepEqual(p.ask, []);
 });
 
 test('план: выдумки ИИ не проходят, чужая вещь останавливает', () => {
-  const p = plan({ brand: 'Belstaff', grailed: 'Rare G-Star Raw Jacket', colors: ['Teal'], notes: 'Лёгкие следы' });
+  const p = plan({ brand: 'Belstaff', grailed: 'Rare G-Star Raw Jacket', colors: ['Teal'], defects: ['Лёгкие следы'] });
   assert.deepEqual([p.brand, p.grailed, p.notes], ['', '', '']);
   assert.deepEqual(p.ask, ['Condition Notes', 'Color Shade', 'Brand', 'Grailed Title']);
   assert.throws(() => plan({ sameItem: false }), /другая вещь/);
   assert.throws(() => planCard({ title, sku: 'A0181', ai, line: parseLine('джинсы G-Star 40, 78') }), /вид вещи/);
   assert.throws(() => planCard({ title, sku: 'A0181', ai, line: { ...line, ask: true } }), /Число замеров/);
+  assert.equal(plan({ defects: [], missing: 'cufflinks not included' }).notes, 'Gently Used. Cufflinks not included.');
+  assert.equal(plan({ defects: [], condition: 'Like New' }).notes, 'Like New.');
   const shoes = planCard({ title: "Men's Nike Sneakers EU 42", sku: 'B1', line: null, ai: { ...ai, brand: 'Nike', size: 'EU 42' } });
-  assert.match(shoes.notes, /^Without original box\nLight wear/);
+  assert.match(shoes.notes, /^Without original box\nGently Used\. Disc/);
   assert.equal(shoes.intended, 'Men');
 });
 
