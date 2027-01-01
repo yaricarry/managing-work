@@ -6,7 +6,8 @@ import { findLine, parseList } from './batch.mjs';
 import { telegram } from './telegram.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const downloadItem = /^\s*(download|скачать|загрузить|завантажити)\s*$/i;
+// Значок пункта меню — это символ шрифта, он стоит в тексте перед словом
+const downloadItem = /^[\s\p{Co}]*(download|скачать|загрузить|завантажити)[\s\p{Co}]*$/iu;
 const maxBatch = 240;
 
 export function telegramTab(context) {
@@ -140,8 +141,10 @@ export async function downloadPhotos(page, photos, folder, { log = () => {}, tim
       const item = page.locator('.btn-menu-item').filter({ visible: true }).filter({ hasText: downloadItem });
       await item.first().waitFor({ timeout: 5000 }).catch(() => {});
       if ((await item.count()) !== 1) {
+        const names = (await page.locator('.btn-menu-item').filter({ visible: true }).allInnerTexts())
+          .map((t) => t.replace(/[\p{Co}\s]+/gu, ' ').trim()).filter(Boolean);
         await page.keyboard.press('Escape');
-        throw new Error('В меню Telegram не нашёл пункт «Download». Ничего другого не нажато.');
+        throw new Error(`В меню Telegram не нашёл пункт «Download». ${names.length ? `Там есть: ${names.join(', ')}` : 'Меню не открылось'}. Ничего не нажато.`);
       }
       await item.click();
       const end = Date.now() + timeout;

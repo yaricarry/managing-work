@@ -17,8 +17,8 @@ const html = (group, menu) => `<style>.bubbles{height:500px;overflow-y:auto}.doc
 const paint=()=>document.querySelectorAll('img:not([src])').forEach(i=>{const c=document.createElement('canvas');c.width=60;c.height=80;c.getContext('2d').fillRect(0,0,60,80);c.toBlob(b=>i.src=URL.createObjectURL(b))});paint();
 box.scrollTop=1e6;let old=[${JSON.stringify(album(20, 5))},${JSON.stringify(album(5, 3) + say(9, 'куртка Woolrich 58, 68, 54, 70<br>джинсы Denham 40, 78'))}];
 box.onscroll=()=>{if(box.scrollTop<5&&old.length)setTimeout(()=>{if(!old.length)return;const h=box.scrollHeight;inn.insertAdjacentHTML('afterbegin',old.shift());paint();box.scrollTop=box.scrollHeight-h},200)};
-box.oncontextmenu=e=>{e.preventDefault();const mid=e.target.closest('.document-container').dataset.mid,m=document.getElementById('m');m.innerHTML='<div class="btn-menu">'+${JSON.stringify(menu)}.map(t=>'<div class="btn-menu-item"><span>'+t+'</span></div>').join('')+'</div>';
-m.onclick=x=>{const t=x.target.closest('.btn-menu-item').innerText;clicked.push(t);m.innerHTML='';if(t==='Download'){const a=document.createElement('a');a.download='IMG_'+mid+'.JPG';a.href=URL.createObjectURL(new Blob(['photo '+mid]));a.click()}}};</script>`;
+box.oncontextmenu=e=>{e.preventDefault();const mid=e.target.closest('.document-container').dataset.mid,m=document.getElementById('m');m.innerHTML='<div class="btn-menu">'+${JSON.stringify(menu)}.map(t=>'<div class="btn-menu-item"><span>\ue95b</span><span class="btn-menu-item-text">'+t+'</span></div>').join('')+'</div>';
+m.onclick=x=>{const t=x.target.closest('.btn-menu-item').querySelector('.btn-menu-item-text').innerText;clicked.push(t);m.innerHTML='';if(t==='Download'){const a=document.createElement('a');a.download='IMG_'+mid+'.JPG';a.href=URL.createObjectURL(new Blob(['photo '+mid]));a.click()}}};</script>`;
 
 let browser;
 before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium' }); });
@@ -59,7 +59,7 @@ test('чужой чат, незнакомое меню и неизвестная
   const a = await open('Мама');
   await assert.rejects(readBatch(a.page, { title: 'x' }), /откройте группу/);
   const b = await open(undefined, ['Reply', 'Delete']);
-  await assert.rejects(downloadPhotos(b.page, [{ mid: 30, name: 'IMG_30.JPG' }], mkdtempSync(join(tmpdir(), 'tg-'))), /не нашёл пункт/);
+  await assert.rejects(downloadPhotos(b.page, [{ mid: 30, name: 'IMG_30.JPG' }], mkdtempSync(join(tmpdir(), 'tg-'))), /не нашёл пункт.*Там есть: Reply, Delete/);
   assert.deepEqual(await b.page.evaluate('clicked'), []);
   await assert.rejects(readBatch(b.page, { line: parseLine('кожанка Belstaff 1, 2, 3, 4') }), /Не нашёл в группе список/);
   await a.context.close();

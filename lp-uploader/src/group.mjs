@@ -29,7 +29,7 @@ export const groupPrompt = ({ sheets, count, lines, drafts }) => `These contact 
 
 Photos of one item always go in a row and always start with its main photo: the whole item seen from the front. After it come the back, labels, details and defects of the same item. A back view is not a new item. The next item starts at the next main photo.
 
-The measurement lines are in the same order as the items: the first line belongs to the first item, and so on. Expect ${lines.length} items. If you count a different number, look again at the doubtful photos, but never invent an item to make the numbers match.
+The measurement lines are in the same order as the items: the first line belongs to the first item, and so on. Expect ${lines.length} items; photos of an earlier batch may come before them, give those items line 0. If you count a different number, look again at the doubtful photos, but never invent an item to make the numbers match.
 
 Return the items in photo order. For each one give the number of its main photo, the matching measurement line and the matching draft. Compare brand on the labels, type of item and colour. Use each line and each draft at most once. If you are not certain, return line 0 or an empty sku and set sure to false: a gap is better than a mix-up. An item may have any number of photos, also more than ${maxPhotos}: never split it because of the number.
 
@@ -52,11 +52,16 @@ export function fitPhotos(photos, { labels = [], defects = [], spare = [] } = {}
 
 // Каждая вещь получает список сомнений. Пустой список — можно заполнять, иначе решает человек.
 export function checkGroups(answer, { count, lines, drafts }) {
-  const items = [...(answer?.items ?? [])].sort((a, b) => a.first - b.first);
+  let items = [...(answer?.items ?? [])].sort((a, b) => a.first - b.first);
   if (!items.length) throw new Error('ИИ не нашёл главных фото.');
   if (items.some((x, i) => !Number.isInteger(x.first) || x.first < 1 || x.first > count || x.first === items[i - 1]?.first))
     throw new Error('ИИ ошибся с номерами фото. Повторите.');
   // Строки в списке идут в том же порядке, что и вещи на фото
+  // Список отправляют после фото. Если вещей больше, лишние первые остались от прошлой партии,
+  // но только когда по виду последние вещи действительно идут в порядке списка.
+  const tail = items.slice(-lines.length);
+  const known = tail.filter((x) => x.line);
+  if (lines.length && items.length > lines.length && known.length * 2 >= lines.length && tail.every((x, i) => !x.line || x.line === i + 1)) items = tail;
   const equal = items.length === lines.length;
   const twice = (key, v) => items.filter((x) => x[key] === v).length > 1;
   return items.map((x, i) => {
@@ -65,7 +70,7 @@ export function checkGroups(answer, { count, lines, drafts }) {
     const photos = Array.from({ length: last - x.first + 1 }, (_, n) => x.first + n);
     const line = lines[equal ? i : x.line - 1] ?? null;
     const draft = drafts.find((d) => d.sku === x.sku) ?? null;
-    if (i === 0 && x.first !== 1) doubts.push('перед ней есть фото без вещи');
+    if (i === 0 && x.first !== 1 && items !== tail) doubts.push('перед ней есть фото без вещи');
     if (!x.sure) doubts.push('ИИ не уверен');
     if (!equal) doubts.push(`вещей на фото ${items.length}, а строк с замерами ${lines.length}`);
     else if (x.line && x.line !== i + 1) doubts.push('по порядку подходит одна строка замеров, а по виду другая');

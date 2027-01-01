@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,7 @@ import { Linker } from './link.mjs';
 import { readMenus } from './menus.mjs';
 import { applyRules } from './rules.mjs';
 import { Journal } from './journal.mjs';
-import { adoptOldJournal, chromeProfile, journalFile } from './paths.mjs';
+import { adoptOldJournal, chromeProfile, home, journalFile } from './paths.mjs';
 import { downloadPhotos, pickItem, readBatch, telegramTab } from './tgphotos.mjs';
 import { inspect, Uploader } from './uploader.mjs';
 
@@ -95,13 +95,29 @@ async function card(sku, folder, text) {
 }
 
 // Фото одной вещи: Telegram → Загрузки/<артикул>
-async function photos(sku, text) {
+async function photos(...args) {
+  const [sku, text] = args.filter((a) => a !== '--again');
   if (!sku) throw new Error('Укажите артикул: npm run photos -- A0181 "строка с замерами"');
   const { items: [item] } = parseArgs([sku]);
   const line = text ? parseLine(text.normalize('NFC')) : null;
   if (text && !line) throw new Error(`Не понимаю строку замеров: ${text}`);
   const context = await connect();
   const tab = telegramTab(context);
+  const folder = join(homedir(), 'Downloads', item.sku);
+  const finish = async (chosen, lineText) => {
+    await tab.bringToFront();
+    await downloadPhotos(tab, chosen, folder, { log: console.log });
+    if (process.platform === 'darwin') spawn('open', [folder], { stdio: 'ignore' });
+    console.log(`\nГотово: ${folder}\nПроверьте, что там только эта вещь и первым стоит главное фото. Затем:\nnpm run card -- ${item.sku} ~/Downloads/${item.sku} "${lineText}"`);
+  };
+  // Выбор ИИ запоминаем: если скачивание сорвалось, повтор обходится без него
+  const memory = join(home, 'photos.json');
+  const saved = existsSync(memory) ? JSON.parse(readFileSync(memory, 'utf8')) : {};
+  const old = saved[item.sku];
+  if (old && !args.includes('--again') && (!line || old.line === line.line)) {
+    console.log(`Беру прошлый выбор ИИ: ${old.chosen.length} фото, с ${old.chosen[0].name} по ${old.chosen.at(-1).name}. Выбрать заново: добавьте --again`);
+    return finish(old.chosen, old.line);
+  }
   const page = await context.newPage();
   const { title } = await new Uploader(context, new Journal(journalFile)).findInCatalog(page, item.sku);
   await page.close();
@@ -115,11 +131,9 @@ async function photos(sku, text) {
   console.log(`Вещей на фото: ${groups.length}, строк в списке: ${batch.lines.length}. ${item.sku}: ${mine.seen}`);
   console.log(`Фото: ${chosen.length}, с ${chosen[0].name} по ${chosen.at(-1).name}${mine.left.length ? `. LP берёт 24, не войдут: ${mine.left.map((n) => batch.photos[n - 1].name).join(', ')}` : ''}`);
   if (mine.doubts.length) console.log(`ПРОВЕРЬТЕ: ${mine.doubts.join('; ')}`);
-  await tab.bringToFront();
-  const folder = join(homedir(), 'Downloads', item.sku);
-  await downloadPhotos(tab, chosen, folder, { log: console.log });
-  if (process.platform === 'darwin') spawn('open', [folder], { stdio: 'ignore' });
-  console.log(`\nГотово: ${folder}\nПроверьте, что там только эта вещь и первым стоит главное фото. Затем:\nnpm run card -- ${item.sku} ~/Downloads/${item.sku} "${batch.target.line}"`);
+  saved[item.sku] = { line: batch.target.line, chosen: chosen.map(({ mid, name }) => ({ mid, name })) };
+  writeFileSync(memory, JSON.stringify(saved), { mode: 0o600 });
+  await finish(chosen, batch.target.line);
 }
 
 async function main() {

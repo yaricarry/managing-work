@@ -76,3 +76,11 @@ test('бренд на бирке сверяется со строкой спис
   assert.match(r[1].doubts[0], /на бирке «Belstaff», а в списке «Woolrich»/);
   assert.equal(r[2].doubts.length, 0);
 });
+
+test('фото прошлой партии перед списком отбрасываются, если порядок сходится', () => {
+  const items = [it(1, 0, ''), it(5, 0, ''), it(10, 1, 'A0182'), it(18, 2, 'A0181'), it(26, 0, 'A0183')];
+  const r = checkGroups({ items }, q);
+  assert.deepEqual(r.map((x) => [x.line.brand, x.doubts.length]), [['Woolrich', 0], ['G-Star Raw', 0], ['Denham', 0]]);
+  items[3].line = 3;
+  assert.match(checkGroups({ items }, q)[0].doubts.join(), /вещей на фото 5/);
+});
